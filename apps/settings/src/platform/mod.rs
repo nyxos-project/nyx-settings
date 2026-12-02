@@ -31,6 +31,22 @@ pub fn off_sidebar(id: &str) -> bool {
     PLATFORM == Platform::NyxOS && nyxos::layout::off_sidebar(id)
 }
 
+/// The tab a page opens under, for a page that has none of its own (a drill-in).
+pub fn parent_tab(id: &str) -> Option<&'static str> {
+    match PLATFORM {
+        Platform::NyxOS => nyxos::layout::parent(id),
+        Platform::Omarchy => None,
+    }
+}
+
+/// What a sidebar category holds, under its name; `None` lists its first pages.
+pub fn group_blurb(group: &str) -> Option<&'static str> {
+    match PLATFORM {
+        Platform::NyxOS => nyxos::layout::group_blurb(group),
+        Platform::Omarchy => None,
+    }
+}
+
 /// The group whose colours a sidebar group takes.
 pub fn colour_group(group: &str) -> &str {
     match PLATFORM {

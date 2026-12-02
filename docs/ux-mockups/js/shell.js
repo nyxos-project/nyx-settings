@@ -1,7 +1,7 @@
 /* Classic script — works with file:// (ES modules do not). */
 (function () {
   const CATS = [
-    { id: "home", name: "Home", sub: "This computer and updates", href: "home.html", c: "c-home" },
+    { id: "home", name: "Home", sub: "This computer and updates", href: "index.html", c: "c-home" },
     { id: "accounts", name: "Accounts", sub: "You, online, VPN", href: "accounts.html", c: "c-accounts" },
     { id: "appearance", name: "Appearance", sub: "Theme, windows", href: "appearance.html", c: "c-appearance" },
     { id: "displays", name: "Displays", sub: "Screens, night light", href: "displays.html", c: "c-displays" },
@@ -488,105 +488,7 @@
     }
   }
 
-  function pageFile() {
-    return (location.pathname.split("/").pop() || "index.html").split("?")[0] || "index.html";
-  }
-
-  function isAppPage() {
-    var f = pageFile();
-    return f === "files.html" || f === "mail.html";
-  }
-
-  function compareSide() {
-    var path = location.pathname || "";
-    if (isAppPage()) {
-      return path.indexOf("/before/") !== -1 ? "apps-before" : "apps-after";
-    }
-    if (path.indexOf("/before/") !== -1) return "before";
-    if (path.indexOf("/pass1/") !== -1) return "pass1";
-    return "after";
-  }
-
-  function compareHref(side) {
-    var hash = mockHash() || location.hash || "";
-    var cur = compareSide();
-    var file = pageFile();
-    var settingsFile = isAppPage() ? "home.html" : file;
-    var appFile = isAppPage() ? file : "files.html";
-
-    /* Apps Before/After — same app file across before/ and root */
-    if (cur === "apps-before" || cur === "apps-after") {
-      if (side === "before" || side === "apps-before") {
-        return cur === "apps-before" ? appFile : "before/" + appFile;
-      }
-      if (side === "apps-after") {
-        return cur === "apps-after" ? appFile : "../" + appFile;
-      }
-      if (side === "settings" || side === "after") {
-        return cur === "apps-before" ? "../home.html" : "home.html";
-      }
-      if (side === "pass1") return cur === "apps-before" ? "../pass1/home.html" : "pass1/home.html";
-      return cur === "apps-before" ? "../" + appFile : appFile;
-    }
-
-    if (side === "apps") {
-      if (cur === "before") return "files.html"; /* before/files.html */
-      if (cur === "pass1") return "../before/files.html";
-      return "files.html";
-    }
-
-    var map = {
-      before: { before: settingsFile, pass1: "../pass1/" + settingsFile, after: "../" + settingsFile },
-      pass1: { before: "../before/" + settingsFile, pass1: settingsFile, after: "../" + settingsFile },
-      after: { before: "before/" + settingsFile, pass1: "pass1/" + settingsFile, after: settingsFile }
-    };
-    return (map[cur][side] || map.after[side]) + hash;
-  }
-
-  function mountCompareBar() {
-    if (document.querySelector(".compare-bar")) return;
-    var side = compareSide();
-    var onApps = side === "apps-before" || side === "apps-after";
-    var hints = {
-      before: "Settings · original snapshot",
-      pass1: "Settings · previous polish",
-      after: "Settings · current polish",
-      "apps-before": "Files & Mail · current UI",
-      "apps-after": "Files & Mail · Design 3.0"
-    };
-    var tabs;
-    if (onApps) {
-      tabs =
-        '<a href="#" data-compare="apps-before" class="' + (side === "apps-before" ? "on" : "") + '">Before</a>' +
-        '<a href="#" data-compare="apps-after" class="' + (side === "apps-after" ? "on" : "") + '">After</a>' +
-        '<a href="#" data-compare="settings">Settings</a>';
-    } else {
-      tabs =
-        '<a href="#" data-compare="before" class="' + (side === "before" ? "on" : "") + '">Before</a>' +
-        '<a href="#" data-compare="pass1" class="' + (side === "pass1" ? "on" : "") + '">Pass 1</a>' +
-        '<a href="#" data-compare="after" class="' + (side === "after" ? "on" : "") + '">After</a>' +
-        '<a href="#" data-compare="apps">Apps</a>';
-    }
-    var bar = document.createElement("div");
-    bar.className = "compare-bar";
-    bar.innerHTML =
-      '<span class="compare-label">Mock review</span>' +
-      '<nav class="compare-tabs" aria-label="Compare polish passes">' +
-      tabs +
-      "</nav>" +
-      '<span class="compare-hint">' + (hints[side] || "") + "</span>";
-    bar.addEventListener("click", function (e) {
-      var a = e.target.closest("a[data-compare]");
-      if (!a) return;
-      e.preventDefault();
-      location.href = compareHref(a.getAttribute("data-compare"));
-    });
-    document.body.classList.add("has-compare");
-    document.body.insertBefore(bar, document.body.firstChild);
-  }
-
   function boot(active) {
-    mountCompareBar();
     mountSidebar(active);
     wireTabs();
     wireUI();
@@ -594,20 +496,10 @@
     restoreMockState();
   }
 
-  function bootApp() {
-    mountCompareBar();
-    wireUI();
-  }
-
-  window.SettingsMock = { boot: boot, bootApp: bootApp, mountSidebar: mountSidebar, wireTabs: wireTabs, wireUI: wireUI, wireChoices: wireChoices, SEARCH: SEARCH, CATS: CATS };
+  window.SettingsMock = { boot: boot, mountSidebar: mountSidebar, wireTabs: wireTabs, wireUI: wireUI, wireChoices: wireChoices, SEARCH: SEARCH, CATS: CATS };
 
   document.addEventListener("DOMContentLoaded", function () {
-    if (document.body.getAttribute("data-app")) {
-      bootApp();
-      return;
-    }
     var active = document.body.getAttribute("data-boot");
     if (active) boot(active);
-    else mountCompareBar();
   });
 })();

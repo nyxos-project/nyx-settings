@@ -60,27 +60,25 @@ struct PageHead {
 fn page_head() -> PageHead {
     let root = widgets::vbox(0);
     root.add_css_class("page-head");
-    let top = widgets::hbox(8);
+    // The section over the name, the name with its config files at the end of its line,
+    // then what the page is for.
     let kicker = widgets::label("", "page-kicker");
-    kicker.set_hexpand(true);
-    kicker.set_valign(gtk::Align::Center);
-    top.append(&kicker);
-    let edit = widgets::hbox(0);
-    top.append(&edit);
-    root.append(&top);
+    root.append(&kicker);
     let line = widgets::hbox(12);
     line.add_css_class("page-head-line");
     let title = widgets::label("", "page-head-title");
-    title.set_valign(gtk::Align::BaselineCenter);
+    title.set_hexpand(true);
+    title.set_valign(gtk::Align::Center);
     line.append(&title);
-    let about = widgets::label("", "page-head-about");
-    about.set_valign(gtk::Align::BaselineCenter);
-    about.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    // Its width is what's left beside the name; a long one doesn't widen the window.
-    about.set_max_width_chars(1);
-    about.set_hexpand(true);
-    line.append(&about);
+    let edit = widgets::hbox(0);
+    edit.set_valign(gtk::Align::Center);
+    line.append(&edit);
     root.append(&line);
+    let about = widgets::label("", "page-head-about");
+    about.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    // A long one doesn't widen the window.
+    about.set_max_width_chars(1);
+    root.append(&about);
     let tabs = widgets::hbox(18);
     tabs.add_css_class("page-tabs");
     let tabs_scroll = gtk::ScrolledWindow::builder()
@@ -271,7 +269,7 @@ pub fn present(app: &gtk::Application, section: Option<&str>) {
 fn build(app: &gtk::Application) {
     crate::capability::start();
     let window =
-        gtk::ApplicationWindow::builder().application(app).title("Settings").default_width(1120).default_height(800).build();
+        gtk::ApplicationWindow::builder().application(app).title("Settings").default_width(1440).default_height(920).build();
     window.add_css_class("settings-window");
     // No client-side titlebar: Hyprland manages the window.
     window.set_titlebar(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
@@ -319,10 +317,22 @@ fn build(app: &gtk::Application) {
     let collapse_button = widgets::bar_button("sidebar-show-symbolic", "Collapse the sidebar (Ctrl+B)");
     collapse_button.connect_clicked(|_| toggle_sidebar());
     header.start.append(&collapse_button);
+    // The mockup's header has only the brand and the search; Ctrl+B still collapses.
+    collapse_button.set_visible(false);
+    // The brand: the app's icon becomes a small square in the accent (style.css), its
+    // name small capitals.
+    if let Some(left) = header.start.parent() {
+        if let Some(icon) = left.first_child() {
+            icon.set_valign(gtk::Align::Center);
+        }
+        if let Some(name) = left.first_child().and_then(|i| i.next_sibling()).and_downcast::<gtk::Label>() {
+            name.set_text("SETTINGS");
+        }
+    }
     let search = gtk::SearchEntry::new();
-    search.set_placeholder_text(Some("Search all settings  (Ctrl+F)"));
+    search.set_placeholder_text(Some("Search all settings (Ctrl+F)"));
     search.add_css_class("bar-search");
-    search.set_width_chars(34);
+    search.set_width_chars(46);
     header.center.append(&search);
 
     let frame = nyx_ui::frame::AppFrame::new(&header.root);
@@ -491,7 +501,9 @@ fn category_icon(group: &str, first_page: &'static str) -> &'static str {
         "Desktop" => "view-grid-symbolic",
         "Input" => "input-keyboard-symbolic",
         "Accounts" => "avatar-default-symbolic",
-        "Assistant & AI" => "settings-sparkle-symbolic",
+        "Assistant & AI" | "AI" => "settings-sparkle-symbolic",
+        "Sound" => "audio-volume-high-symbolic",
+        "Power" => "battery-good-charging-symbolic",
         "Security" => "security-high-symbolic",
         "Apps & Defaults" => "view-app-grid-symbolic",
         "Storage & Backup" => "drive-harddisk-symbolic",
@@ -555,10 +567,13 @@ fn category_row(group: &'static str, pages: &[&Section], compact: bool, count: O
         let text = widgets::vbox(1);
         text.set_valign(gtk::Align::Center);
         text.set_hexpand(true);
-        let summary =
-            if group.is_empty() { "This computer and updates".to_string() } else { titles[..titles.len().min(3)].join(", ") };
-        // A section whose one page has its name has nothing to add under it.
-        let summary = if titles.len() == 1 && titles[0] == name { String::new() } else { summary };
+        let summary = match crate::platform::group_blurb(group) {
+            Some(blurb) => blurb.to_string(),
+            None if group.is_empty() => "This computer and updates".to_string(),
+            // A section whose one page has its name has nothing to add under it.
+            None if titles.len() == 1 && titles[0] == name => String::new(),
+            None => titles[..titles.len().min(3)].join(", "),
+        };
         for (t, class) in [(name, "category-name"), (summary.as_str(), "category-pages")] {
             if t.is_empty() {
                 continue;
@@ -568,7 +583,9 @@ fn category_row(group: &'static str, pages: &[&Section], compact: bool, count: O
             // As wide as the sidebar, which doesn't grow to fit it; the summary takes a
             // second line before it's cut.
             l.set_max_width_chars(1);
-            if class == "category-pages" {
+            // The page list (a category with no blurb) takes a second line before it's cut;
+            // a blurb fits one.
+            if class == "category-pages" && crate::platform::group_blurb(group).is_none() {
                 l.set_wrap(true);
                 l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
                 l.set_lines(2);
@@ -613,7 +630,9 @@ fn open_category(group: &'static str) {
 
 /// The page head for the page shown: its section, name, config files and tabs.
 fn show_head(u: &Ui) {
-    let Some(s) = u.sections.iter().find(|s| s.id == u.current) else { return };
+    let Some(shown) = u.sections.iter().find(|s| s.id == u.current) else { return };
+    // A drill-in page keeps its tab's head: it opened from inside that tab.
+    let s = crate::platform::parent_tab(shown.id).and_then(|p| u.sections.iter().find(|s| s.id == p)).unwrap_or(shown);
     let head = &u.head;
     let section = format!("section-{}", section_key(s.group));
     let old = head.section.replace(section.clone());
@@ -623,20 +642,19 @@ fn show_head(u: &Ui) {
         }
         head.kicker.add_css_class(&section);
     }
-    head.kicker.set_text(&s.group.to_uppercase());
-    head.kicker.set_visible(!s.group.is_empty());
+    head.kicker.set_text(&if s.group.is_empty() { "Overview".to_uppercase() } else { s.group.to_uppercase() });
     head.title.set_text(s.title);
     head.about.set_text(s.description);
     head.about.set_tooltip_text(Some(s.description));
     while let Some(c) = head.edit.first_child() {
         head.edit.remove(&c);
     }
-    let files = s.config_files();
+    let files = shown.config_files();
     if !files.is_empty() {
         head.edit.append(&widgets::open_config_button(&files));
     }
-    // Home: no section, files or tabs, so only the title line, centred in the head.
-    if s.group.is_empty() && files.is_empty() {
+    // Home has no tabs: the head ends with its line about the page.
+    if s.group.is_empty() {
         head.root.add_css_class("bare");
     } else {
         head.root.remove_css_class("bare");
@@ -690,7 +708,7 @@ fn fill_tabs(u: &Ui) {
             }
             _ => b.set_tooltip_text(Some(s.description)),
         }
-        if s.id == u.current {
+        if s.id == u.current || crate::platform::parent_tab(u.current) == Some(s.id) {
             b.add_css_class("active");
             active = Some(b.clone());
         }
@@ -821,7 +839,7 @@ thread_local! {
 /// names).
 const NARROW_BELOW: i32 = 860;
 /// The full sidebar's width, a little over what it measures.
-const SIDEBAR_WIDTH: i32 = 236;
+const SIDEBAR_WIDTH: i32 = 248;
 /// How much wider a page gets when it leaves the narrow padding (20 px a side more).
 const NARROW_PADDING_SAVING: i32 = 40;
 
@@ -1081,6 +1099,9 @@ fn ensure_built(id: &'static str) {
     } else {
         section.run(&page);
     }
+    if let Some(tab) = crate::platform::parent_tab(sid) {
+        page.back_to(move || navigate(tab));
+    }
     mark_page(&page.root, NARROW.with(|n| n.get()));
     let stack = ui.borrow().stack.clone();
     stack.add_named(&page.root, Some(sid));
@@ -1238,8 +1259,9 @@ pub fn navigate(id: &str) {
     let mut u = ui.borrow_mut();
     u.stack.set_visible_child_name(id);
     u.current = id;
-    if let Some(group) = u.page_group.get(id).copied() {
-        LAST_IN.with(|l| l.borrow_mut().insert(group, id));
+    let tab = crate::platform::parent_tab(id).unwrap_or(id);
+    if let Some(group) = u.page_group.get(tab).copied() {
+        LAST_IN.with(|l| l.borrow_mut().insert(group, tab));
     }
     mark_category(&u);
     show_head(&u);

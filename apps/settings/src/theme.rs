@@ -18,9 +18,11 @@ pub fn install() {
             ".settings-dialog-main .settings-page",
             ".settings-dialog-main .settings-page.narrow",
         ],
-        // style.css, then each section's own parts (style/).
+        // style.css, the mockup's shared controls (kit.css), then each section's own
+        // parts (style/).
         css: concat!(
             include_str!("style.css"),
+            include_str!("style/kit.css"),
             include_str!("style/connections.css"),
             include_str!("style/hardware.css"),
             include_str!("style/personalization.css"),

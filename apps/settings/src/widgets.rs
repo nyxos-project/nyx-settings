@@ -103,8 +103,12 @@ pub fn page(section: &str) -> Page {
 const MAX_CONTENT_WIDTH: i32 = 920;
 /// The widest a split page gets: controls and preview side by side.
 const MAX_SPLIT_WIDTH: i32 = 1400;
-/// The controls column of a split page.
-const SPLIT_CONTROLS_WIDTH: i32 = 430;
+/// The controls column of a split page: at least this wide, and otherwise its share of
+/// the width beside the preview (the mockup's `.85fr` to `1.35fr`).
+const SPLIT_CONTROLS_WIDTH: i32 = 300;
+const SPLIT_CONTROLS_SHARE: f64 = 0.85 / 2.2;
+/// Between the controls and the preview.
+const SPLIT_GAP: i32 = 18;
 
 thread_local! {
     /// The theme's name for the colour of the section being built (`section-<key>`),
@@ -134,18 +138,33 @@ impl Page {
         let split = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         split.add_css_class("split-page");
         split.set_vexpand(true);
+        split.set_layout_manager(Some(split_layout()));
         let controls = vbox(0);
         controls.add_css_class("split-controls");
         controls.set_hexpand(false);
         // Wrapping row text asks to be one line wide; the column stays its own width.
-        let column = nyx_ui::clamp::Clamp::new(&controls, SPLIT_CONTROLS_WIDTH);
+        let column = nyx_ui::clamp::Clamp::new(&controls, i32::MAX);
         column.set_start(true);
         column.add_css_class("split-column");
         column.set_width_request(SPLIT_CONTROLS_WIDTH);
+        // The preview: a card with its name (and any buttons) at the top, then the stage
+        // the picture sits on, then a line under it.
+        let outer = vbox(0);
+        outer.add_css_class("preview-pane");
+        let top = hbox(8);
+        top.add_css_class("preview-top");
+        top.set_visible(false);
+        outer.append(&top);
         let pane = vbox(14);
-        pane.add_css_class("preview-pane");
+        pane.add_css_class("preview-stage");
+        // Its glow is the section's colour; what's on it keeps the text colour.
+        let colour = CURRENT_COLOUR.with(|c| c.borrow().clone());
+        if !colour.is_empty() {
+            pane.add_css_class(&format!("section-{colour}"));
+        }
+        outer.append(&pane);
         // A drawing or a row of chips mustn't hold the window too wide to go narrow.
-        let holder = nyx_ui::clamp::Clamp::new(&pane, i32::MAX);
+        let holder = nyx_ui::clamp::Clamp::new(&outer, i32::MAX);
         holder.set_shrink(true);
         holder.add_css_class("split-preview");
         // Side by side, each column scrolls on its own and is only as tall as the window,
@@ -168,8 +187,15 @@ impl Page {
         }
         *self.target.borrow_mut() = controls;
         narrow_split(self.body.upcast_ref(), host.has_css_class("narrow"));
-        Preview { pane, foot: RefCell::default(), filled: Cell::default() }
+        Preview { pane, top, foot: RefCell::default(), filled: Cell::default() }
     }
+    /// "Back" at the top of the controls: the page opened from a row in another page.
+    pub fn back_to(&self, back: impl Fn() + 'static) {
+        let b = back_button();
+        b.connect_clicked(move |_| back());
+        self.holder().prepend(&b);
+    }
+
     /// A titled group whose rows share one card, split by hairlines.
     pub fn group(&self, title: &str) -> Group {
         self.make_group(title, true)
@@ -340,32 +366,40 @@ impl Group {
 /// The right side of a split page ([`Page::split`]): a picture of what the
 /// controls change, with a heading, cards and a line at its foot.
 pub struct Preview {
+    /// The stage: what the preview shows.
     pub pane: gtk::Box,
+    /// Over the stage: the preview's name, a note at the right, its buttons.
+    top: gtk::Box,
     foot: RefCell<Option<gtk::Box>>,
     filled: Cell<bool>,
 }
 
 impl Preview {
-    /// The preview's heading: a title, a line under it, and controls at the right.
+    /// The preview's name over its stage, a short note at the right (how fresh it is,
+    /// what it follows) and buttons after it.
     pub fn head(&self, title: &str, line: &str, end: &[&gtk::Widget]) -> gtk::Box {
-        let head = hbox(10);
-        head.add_css_class("preview-head");
-        let text = vbox(2);
-        text.set_hexpand(true);
-        text.set_valign(gtk::Align::Center);
-        text.append(&label(title, "preview-title"));
-        if !line.is_empty() {
-            let l = label(line, "preview-line");
-            l.set_wrap(true);
-            text.append(&l);
+        let head = &self.top;
+        while let Some(c) = head.first_child() {
+            head.remove(&c);
         }
-        head.append(&text);
+        let name = label(title, "preview-label");
+        name.set_hexpand(true);
+        head.append(&name);
+        if !line.is_empty() {
+            let l = label(line, "preview-note");
+            l.set_ellipsize(pango::EllipsizeMode::End);
+            l.set_max_width_chars(1);
+            l.set_hexpand(true);
+            l.set_xalign(1.0);
+            l.set_tooltip_text(Some(line));
+            head.append(&l);
+        }
         for w in end {
             w.set_valign(gtk::Align::Center);
             head.append(*w);
         }
-        self.add(&head);
-        head
+        head.set_visible(true);
+        head.clone()
     }
 
     /// Add to the preview, above its foot line.
@@ -421,7 +455,9 @@ impl Preview {
         l.set_wrap(true);
         l.set_hexpand(true);
         foot.append(&l);
-        self.pane.append(&foot);
+        if let Some(outer) = self.pane.parent().and_downcast::<gtk::Box>() {
+            outer.append(&foot);
+        }
         *self.foot.borrow_mut() = Some(spacer);
         l
     }
@@ -462,6 +498,106 @@ fn colour_rgb(key: &str) -> sketch::Rgb {
 }
 
 /// One side of a split page: scrolls on its own while the page is side by side.
+/// The two widths of a split page's columns for `width`, given each one's least: the
+/// controls take their share (never under [`SPLIT_CONTROLS_WIDTH`]), the preview the rest.
+fn split_widths(width: i32, min_left: i32, min_right: i32) -> (i32, i32) {
+    let room = (width - SPLIT_GAP).max(0);
+    let left = ((f64::from(room) * SPLIT_CONTROLS_SHARE) as i32).max(SPLIT_CONTROLS_WIDTH).max(min_left);
+    let left = left.min((room - min_right).max(min_left));
+    (left, (room - left).max(0))
+}
+
+/// A split page's two columns side by side (see [`split_widths`]); stacked, preview
+/// first, with `.stacked` (a narrow window, see [`narrow_split`]).
+fn split_layout() -> gtk::LayoutManager {
+    glib::Object::new::<split::SplitLayout>().upcast()
+}
+
+mod split {
+    use super::*;
+    use gtk::subclass::prelude::*;
+
+    fn children(w: &gtk::Widget) -> Vec<gtk::Widget> {
+        std::iter::successors(w.first_child(), |c| c.next_sibling()).filter(|c| c.should_layout()).collect()
+    }
+
+    fn stacked(w: &gtk::Widget) -> bool {
+        w.has_css_class("stacked")
+    }
+
+    fn size(c: &gtk::Widget, o: gtk::Orientation, f: i32) -> (i32, i32) {
+        let (a, b, _, _) = c.measure(o, f);
+        (a, b)
+    }
+
+    fn pair(kids: &[gtk::Widget], width: i32) -> (i32, i32) {
+        let least = |c: &gtk::Widget| size(c, gtk::Orientation::Horizontal, -1).0;
+        split_widths(width, kids.first().map_or(0, least), kids.get(1).map_or(0, least))
+    }
+
+    #[derive(Default)]
+    pub struct Imp;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Imp {
+        const NAME: &'static str = "NyxSettingsSplitLayout";
+        type Type = SplitLayout;
+        type ParentType = gtk::LayoutManager;
+    }
+
+    impl ObjectImpl for Imp {}
+
+    impl LayoutManagerImpl for Imp {
+        fn request_mode(&self, _: &gtk::Widget) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+
+        fn measure(&self, w: &gtk::Widget, o: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let kids = children(w);
+            let max = |v: Vec<(i32, i32)>| v.into_iter().fold((0, 0), |(a, b), (x, y)| (a.max(x), b.max(y)));
+            let sum = |v: Vec<(i32, i32)>| v.into_iter().fold((0, 0), |(a, b), (x, y)| (a + x, b + y));
+            let (min, nat) = match (stacked(w), o) {
+                (true, gtk::Orientation::Horizontal) => max(kids.iter().map(|c| size(c, o, -1)).collect()),
+                (true, _) => sum(kids.iter().map(|c| size(c, o, for_size)).collect()),
+                (false, gtk::Orientation::Horizontal) => {
+                    let (a, b) = sum(kids.iter().map(|c| size(c, o, -1)).collect());
+                    let min = a.max(SPLIT_CONTROLS_WIDTH) + SPLIT_GAP;
+                    (min, (b + SPLIT_GAP).max(min))
+                }
+                (false, _) => {
+                    let (l, r) = if for_size < 0 { (-1, -1) } else { pair(&kids, for_size) };
+                    max(kids.iter().zip([l, r]).map(|(c, f)| size(c, o, f)).collect())
+                }
+            };
+            (min, nat, -1, -1)
+        }
+
+        fn allocate(&self, w: &gtk::Widget, width: i32, height: i32, _baseline: i32) {
+            let kids = children(w);
+            if stacked(w) {
+                let mut y = 0;
+                for c in &kids {
+                    let nat = size(c, gtk::Orientation::Vertical, width).1;
+                    c.size_allocate(&gtk::Allocation::new(0, y, width, nat), -1);
+                    y += nat;
+                }
+                return;
+            }
+            let (l, r) = pair(&kids, width);
+            if let Some(c) = kids.first() {
+                c.size_allocate(&gtk::Allocation::new(0, 0, l, height), -1);
+            }
+            if let Some(c) = kids.get(1) {
+                c.size_allocate(&gtk::Allocation::new(l + SPLIT_GAP, 0, r, height), -1);
+            }
+        }
+    }
+
+    glib::wrapper! {
+        pub struct SplitLayout(ObjectSubclass<Imp>) @extends gtk::LayoutManager;
+    }
+}
+
 fn column_scroller(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -516,7 +652,7 @@ fn narrow_split_in(body: &gtk::Widget, narrow: bool, depth: u32) {
                 page.set_vscrollbar_policy(if narrow { gtk::PolicyType::External } else { gtk::PolicyType::Never });
             }
             if narrow {
-                split.set_orientation(gtk::Orientation::Vertical);
+                split.add_css_class("stacked");
                 split.reorder_child_after(right, None::<&gtk::Widget>);
                 column.set_width_request(-1);
                 column.set_max(i32::MAX);
@@ -525,10 +661,10 @@ fn narrow_split_in(body: &gtk::Widget, narrow: bool, depth: u32) {
                     s.set_propagate_natural_height(true);
                 }
             } else {
-                split.set_orientation(gtk::Orientation::Horizontal);
+                split.remove_css_class("stacked");
                 split.reorder_child_after(right, Some(left));
                 column.set_width_request(SPLIT_CONTROLS_WIDTH);
-                column.set_max(SPLIT_CONTROLS_WIDTH);
+                column.set_max(i32::MAX);
                 for s in [left, right] {
                     s.set_vexpand(true);
                     s.set_propagate_natural_height(false);
@@ -572,6 +708,19 @@ pub fn main_scroller(root: &gtk::ScrolledWindow) -> gtk::ScrolledWindow {
 }
 
 // ---------- Tiles and rows that lead somewhere ----------
+
+/// The flat "Back" that starts a page opened from inside another.
+pub fn back_button() -> gtk::Button {
+    let b = gtk::Button::new();
+    let content = hbox(6);
+    content.append(&gtk::Image::from_icon_name("go-previous-symbolic"));
+    content.append(&gtk::Label::new(Some("Back")));
+    b.set_child(Some(&content));
+    b.add_css_class("flat");
+    b.add_css_class("back-button");
+    b.set_halign(gtk::Align::Start);
+    b
+}
 
 /// An icon on a tile in the section's colour, drawn as Umbra draws its icons (a
 /// satin tile, a glow and a rim of the colour, the glyph in it).

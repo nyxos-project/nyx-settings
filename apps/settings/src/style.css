@@ -2,19 +2,97 @@
  * segmented controls, banners, the sidebar and the header come from there).
  * Cards are a fill with no outline; rows inside them are split by spacing. */
 
+/* ---------- Frame: the mockup's flush window ----------
+ * One surface: the header over a sidebar a shade darker than the page, each split from
+ * the next by a hairline; the page reaches the window's edges (no inset sheet). */
+
+window.settings-window .app-frame {
+  background: @theme_bg;
+}
+
+window.settings-window .app-frame > .app-header {
+  min-height: 46px;
+  padding: 0 12px 0 14px;
+  background: @theme_bg;
+  border-bottom: 1px solid alpha(@theme_text, 0.055);
+}
+
+window.settings-window .app-page,
+window.settings-window .app-page.flush {
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: @theme_bg;
+}
+
+/* The brand: a small square in the accent, then the app's name in small capitals. */
+window.settings-window .app-header .app-icon {
+  min-width: 22px;
+  min-height: 22px;
+  margin-right: 10px;
+  border-radius: 7px;
+  color: transparent;
+  -gtk-icon-size: 16px;
+  background-image: linear-gradient(145deg, mix(@theme_accent, white, 0.18), mix(@theme_accent, black, 0.12));
+  box-shadow: inset 0 0 0 1px alpha(white, 0.15);
+}
+
+window.settings-window .app-header .app-title {
+  color: @theme_dim_text;
+  font-size: 0.889em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+window.settings-window .app-header button.sidebar-toggle {
+  opacity: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+
+window.settings-window .app-header entry.bar-search {
+  min-height: 28px;
+  margin-top: 9px;
+  margin-bottom: 9px;
+  padding: 0 9px;
+  border-radius: var(--nyx-radius-small);
+  background: alpha(@theme_text, 0.035);
+  color: @theme_text;
+}
+
+window.settings-window .app-header entry.bar-search image {
+  color: @theme_text_tertiary;
+  -gtk-icon-size: 14px;
+}
+
+window.settings-window .app-header entry.bar-search text placeholder {
+  color: @theme_text_tertiary;
+}
+
 /* ---------- Sidebar ---------- */
 
-/* Home, the first row, starts level with the top of the page's panel. */
 window.settings-window .settings-navigation,
 window.settings-window .settings-navigation.compact {
-  padding-top: 0;
+  background: mix(@theme_bg, black, 0.25);
+  border-right: 1px solid alpha(@theme_text, 0.055);
+  padding: 8px 8px 12px;
+}
+
+window.settings-window .settings-navigation:not(.compact) {
+  min-width: 232px;
 }
 
 /* A row per section: its tile in the section's colour (the theme sets `color` on
- * `.section-<name>`), its name and its first pages. */
+ * `.section-<name>`), its name and what it holds. */
+/* GTK's min-height is the content's: 48 px with the padding, as the mockup's. */
 window.settings-window .settings-navigation button.nav-item.nav-category {
-  min-height: 48px;
-  padding: 0 10px 0 8px;
+  min-height: 36px;
+  padding: 6px 8px;
+  margin: 0 0 2px;
+  border-radius: 10px;
+  transition: background 120ms ease-out, box-shadow 80ms ease-out;
 }
 
 window.settings-window .settings-navigation.compact button.nav-item.nav-category {
@@ -22,8 +100,17 @@ window.settings-window .settings-navigation.compact button.nav-item.nav-category
   padding: 0;
 }
 
+window.settings-window .settings-navigation button.nav-item.nav-category:hover {
+  background: mix(@theme_bg, @theme_accent, 0.06);
+}
+
 window.settings-window .settings-navigation button.nav-item.nav-category.active {
+  background: alpha(@theme_accent, 0.18);
   box-shadow: none;
+}
+
+window.settings-window .settings-navigation button.nav-item.nav-category:active {
+  box-shadow: inset 0 1px 4px alpha(@theme_shadow, 0.5);
 }
 
 /* Tiles drawn as Umbra Tile draws its icons: a satin tile made from the background,
@@ -32,9 +119,9 @@ window.settings-window .settings-navigation button.nav-item.nav-category.active 
 .category-tile,
 .row-tile {
   border-radius: 8px;
-  background-image: radial-gradient(circle at 18% 10%, alpha(currentColor, 0.2), alpha(currentColor, 0) 75%),
-    linear-gradient(to bottom, mix(@theme_bg, @theme_text, 0.13), mix(@theme_bg, @theme_text, 0.04));
-  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.3);
+  background-image: radial-gradient(circle at 18% 10%, alpha(currentColor, 0.22), alpha(currentColor, 0) 75%),
+    linear-gradient(to bottom, alpha(@theme_text, 0.11), alpha(@theme_text, 0.03));
+  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.32);
 }
 
 .category-tile {
@@ -42,7 +129,11 @@ window.settings-window .settings-navigation button.nav-item.nav-category.active 
   min-height: 28px;
 }
 
-window.settings-window .settings-navigation button.nav-item .category-tile > image,
+window.settings-window .settings-navigation button.nav-item .category-tile > image {
+  color: currentColor;
+  -gtk-icon-size: 15px;
+}
+
 .row-tile > image {
   color: currentColor;
   -gtk-icon-size: 16px;
@@ -72,7 +163,8 @@ window.settings-window .settings-navigation button.nav-item .category-tile > ima
 }
 
 .category-pages {
-  font-size: 0.846em;
+  margin-top: 2px;
+  font-size: 0.852em;
   color: @theme_text_tertiary;
 }
 
@@ -98,67 +190,71 @@ window.settings-window .settings-navigation button.nav-item .category-tile > ima
   font-weight: 600;
 }
 
-/* ---------- Page head: the section, the page, its config files, the section's tabs ---------- */
+/* ---------- Page head: the section, the page and its config files, what it's for, its tabs ---------- */
 
 .page-head {
   padding: 14px 20px 0;
-  border-bottom: 1px solid @sheet_line;
+  border-bottom: 1px solid alpha(@theme_text, 0.055);
 }
 
 .page-head.narrow {
-  padding: 14px 20px 0;
+  padding: 12px 16px 0;
 }
 
 .page-head.bare {
-  padding: 18px 20px;
+  padding-bottom: 0;
 }
 
-.page-head.bare .page-head-line {
-  margin: 0;
+.page-head.bare .page-head-about {
+  margin-bottom: 14px;
 }
 
 .page-kicker {
-  font-size: 0.846em;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-size: 0.815em;
+  font-weight: 700;
+  letter-spacing: 0.07em;
 }
 
 .page-head-line {
-  margin: 4px 0 8px;
+  margin: 4px 0 6px;
 }
 
 .page-head-title {
-  font-size: 1.538em;
+  font-size: 1.63em;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
 }
 
 .page-head-about {
   color: @theme_dim_text;
-}
-
-window.settings-window .page-head .open-config {
-  margin: -4px -6px -4px 0;
+  font-size: 0.963em;
+  margin-bottom: 4px;
 }
 
 window.settings-window .page-head button.open-config,
 window.settings-window .page-head menubutton.open-config > button {
-  min-height: 24px;
-  padding: 0 8px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--nyx-radius-small);
   background: transparent;
+  box-shadow: none;
   color: @theme_dim_text;
-  font-size: 0.923em;
+  font-size: 0.926em;
   font-weight: 500;
 }
 
 window.settings-window .page-head button.open-config:hover,
 window.settings-window .page-head menubutton.open-config > button:hover {
-  background: @row_hover;
+  background: alpha(@theme_text, 0.06);
   color: @theme_text;
 }
 
 window.settings-window .page-head .open-config image {
   -gtk-icon-size: 14px;
+}
+
+.page-tabs {
+  border-spacing: 2px;
 }
 
 window.settings-window button.page-tab {
@@ -188,7 +284,7 @@ window.settings-window button.page-tab.nav-unavailable {
 }
 
 .page-tab .tab-label {
-  min-height: 32px;
+  padding: 10px 12px 10px;
 }
 
 window.settings-window button.page-tabs-arrow {
@@ -207,9 +303,10 @@ window.settings-window button.page-tabs-arrow image {
   -gtk-icon-size: 14px;
 }
 
-/* The underline under the page shown, in its section's colour. */
+/* The underline under the page shown, in its section's colour, short of the tab's ends. */
 .page-tab .tab-line {
   min-height: 2px;
+  margin: 0 10px;
   border-radius: 1px;
   background-color: currentColor;
   opacity: 0;
@@ -940,14 +1037,20 @@ levelbar.part-usage trough {
   color: @theme_danger;
 }
 
-/* ---------- Split pages: controls beside a preview (widgets::Page::split) ---------- */
+/* ---------- Split pages: controls beside a preview (widgets::Page::split) ----------
+ * The controls on the left; on the right a card with the preview's name over a stage
+ * (a deep backdrop with a glow of the section's colour), and a line under it. */
 
 .settings-page.split-body {
   padding: 0;
 }
 
+.split-page {
+  margin: 0 20px;
+}
+
 .split-controls {
-  padding: 16px 18px 24px;
+  padding: 16px 0 28px;
 }
 
 .split-controls > .settings-group:first-child .group-title {
@@ -955,61 +1058,76 @@ levelbar.part-usage trough {
 }
 
 .split-preview {
-  border-left: 1px solid @sheet_line;
-}
-
-.narrow .split-preview {
-  border-left: none;
-  border-bottom: 1px solid @sheet_line;
+  padding: 16px 0 28px;
 }
 
 .preview-pane {
-  padding: 16px 22px 12px;
-  background-image: radial-gradient(ellipse at 60% 15%, alpha(@theme_accent, 0.06), alpha(@theme_accent, 0) 65%);
-  background-color: alpha(@theme_text, 0.012);
+  background: @theme_card;
+  border-radius: var(--nyx-radius-card);
+  padding: 14px;
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.03);
 }
 
-.narrow .split-page {
-  margin: 0;
+.preview-top {
+  margin-bottom: 10px;
 }
 
-.narrow .preview-pane {
-  padding: 12px 16px;
-}
-
-.narrow .split-controls {
-  padding: 12px 14px 24px;
-}
-
-.preview-title {
-  font-size: 1.231em;
+.preview-label {
+  color: @theme_dim_text;
+  font-size: 0.889em;
   font-weight: 600;
 }
 
-.preview-line {
-  color: @theme_dim_text;
-  font-size: 0.923em;
+.preview-note {
+  color: @theme_text_tertiary;
+  font-size: 0.815em;
 }
 
-.narrow .preview-line {
-  opacity: 0;
+.preview-stage {
+  min-height: 520px;
+  border-radius: 12px;
+  padding: 18px;
+  background-color: mix(@theme_bg, black, 0.35);
+  background-image: radial-gradient(ellipse at 70% 10%, alpha(currentColor, 0.16), alpha(currentColor, 0) 50%),
+    linear-gradient(165deg, mix(@theme_bg, @theme_text, 0.03), mix(@theme_bg, black, 0.3) 60%);
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.05);
+}
+
+.preview-stage > * {
+  color: @theme_text;
+}
+
+.narrow .split-page {
+  margin: 0 14px;
+}
+
+.narrow .split-preview {
+  padding-bottom: 0;
+}
+
+.narrow .preview-stage {
   min-height: 0;
+}
+
+.narrow .split-controls {
+  padding: 12px 0 24px;
 }
 
 .preview-card {
   background: @theme_card;
   border-radius: var(--nyx-radius-card);
-  padding: 14px 16px;
+  padding: 12px 14px;
 }
 
 .preview-foot {
-  color: @theme_dim_text;
-  font-size: 0.923em;
+  margin-top: 8px;
+  color: @theme_text_tertiary;
+  font-size: 0.815em;
 }
 
 .preview-foot > image {
   color: @theme_success;
-  -gtk-icon-size: 14px;
+  -gtk-icon-size: 12px;
 }
 
 /* ---------- Rows that lead somewhere ---------- */
