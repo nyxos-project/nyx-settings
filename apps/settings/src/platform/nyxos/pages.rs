@@ -2014,10 +2014,9 @@ pub fn boot(page: &Page) {
 /// The Network page's firewall: on or off, and the ports opened through Settings.
 pub fn firewall(page: &Page) {
     let s = nyxos::settings();
-    let g = page.collapsible("Firewall", false);
-    g.note("Other computers can only reach the ports you allow here, and the ones services you turn on need (like remote login). Changes are system settings, applied with a rebuild.");
+    let g = page.group("Firewall");
     let on = cmd::output(&["systemctl", "is-active", "firewall.service"]).is_some_and(|x| x == "active");
-    let (r, _) = widgets::switch_row("Block incoming connections", "NyxOS's firewall.", on, move |now| {
+    let (r, _) = widgets::switch_row("Firewall", "Default deny inbound", on, move |now| {
         if now != on {
             nyxos::apply(
                 vec![Change::Firewall { enabled: Some(now) }],
@@ -2029,6 +2028,18 @@ pub fn firewall(page: &Page) {
     tag_system(&r);
     widgets::keywords("firewall block ports security");
     g.add(&r);
+    let open = s.firewall.tcp.len() + s.firewall.udp.len();
+    let (r, _) = widgets::nav_row(None, "Firewall rules", "Allow a port", &if open == 0 { String::new() } else { open.to_string() }, || {
+        widgets::subpage("Firewall rules", 560, firewall_rules);
+    });
+    widgets::keywords("firewall rules open port allow");
+    g.add(&r);
+}
+
+/// The ports the firewall lets in, each closable, and allowing another.
+fn firewall_rules(page: &Page) {
+    let s = nyxos::settings();
+    let rules = page.group("Allowed in");
     for (protocol, ports) in [("tcp", &s.firewall.tcp), ("udp", &s.firewall.udp)] {
         for port in ports.iter().copied() {
             let remove = widgets::confirm_button("Remove", "Close this port?", move |b| {
@@ -2036,7 +2047,7 @@ pub fn firewall(page: &Page) {
                 let change = Change::FirewallPort { port, protocol: protocol.into(), open: false };
                 nyxos::apply(vec![change], "Port closed", |_| window::rebuild("network"));
             });
-            g.add(&widgets::row(&format!("{port}/{protocol}"), "Allowed in", Some(remove.upcast_ref())));
+            rules.add(&widgets::row(&format!("{port}/{protocol}"), "Allowed in", Some(remove.upcast_ref())));
         }
     }
     let (r, _) = widgets::entry_row(
@@ -2064,7 +2075,7 @@ pub fn firewall(page: &Page) {
     );
     tag_system(&r);
     widgets::keywords("open port allow rule");
-    g.add(&r);
+    rules.add(&r);
 }
 
 /// Disks' Clean up on NyxOS: old generations and the packages only they used, and old

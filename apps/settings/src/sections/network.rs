@@ -399,7 +399,7 @@ fn connections(page: &Page) {
     if !cmd::present("nmcli") {
         return;
     }
-    let g = page.group("Connections");
+    let g = page.group("Status");
     let text = cmd::output(&["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"]).unwrap_or_default();
     let devices: Vec<Vec<String>> = text.lines().map(net::split_terse).filter(|f| f.len() >= 4).collect();
     let ip = |dev: &str| {
@@ -453,7 +453,7 @@ fn connections(page: &Page) {
     }
     if wired.is_empty() {
         let end = state_chip("Not plugged in", false);
-        let r = widgets::icon_row("network-wired-symbolic", "Ethernet", "Plug in a cable or a dock.", Some(end.upcast_ref()));
+        let r = widgets::icon_row("network-wired-symbolic", "Ethernet", "Plug in a cable", Some(end.upcast_ref()));
         widgets::keywords("ip address ethernet wired lan cable");
         g.add(&r);
     }
@@ -471,10 +471,22 @@ fn clickable(row: &gtk::Box, f: impl Fn() + 'static) {
 // ----- On the way out: VPN, DNS, Tailscale -----
 
 fn way_out(page: &Page) {
-    let g = page.group("On the way out");
-    vpn_row(&g);
+    let g = page.group("Connection");
+    // On NyxOS the VPN and Tailscale are Network › VPN's.
+    let own_vpn_tab = crate::platform::PLATFORM == crate::platform::Platform::NyxOS;
+    if !own_vpn_tab {
+        vpn_row(&g);
+    }
     dns(&g);
+    if cmd::present("tailscale") && !own_vpn_tab {
+        tailscale(&g);
+    }
+}
+
+/// Tailscale's switch in a group of its own (Network › VPN on NyxOS).
+pub fn tailscale_group(page: &Page) {
     if cmd::present("tailscale") {
+        let g = page.group("Tailscale");
         tailscale(&g);
     }
 }
@@ -590,11 +602,7 @@ fn dns(g: &widgets::Group) {
     );
     widgets::keywords("resolver nameserver dns custom");
     custom.set_visible(current == "Custom");
-    let desc = if nyxos {
-        "Which servers look up website names for Wi-Fi and wired connections."
-    } else {
-        "Which servers look up website names. Asks for your password."
-    };
+    let desc = if nyxos { "" } else { "Asks for your password" };
     let (r, _) = widgets::choice_row("DNS", desc, options, &current, {
         let (current, custom) = (current.clone(), custom.clone());
         move |p| {
@@ -697,7 +705,7 @@ fn tailscale(g: &widgets::Group) {
 // ----- A level down: VPN services and tools -----
 
 fn more(page: &Page) {
-    let g = page.group("");
+    let g = page.group("Tools");
     let count = crate::sections::vpn_accounts::count();
     let (r, _) = widgets::nav_row(
         Some("changes-prevent-symbolic"),
@@ -709,7 +717,10 @@ fn more(page: &Page) {
     widgets::keywords(
         "vpn nordvpn expressvpn proton pia private internet access mullvad surfshark windscribe wireguard openvpn add",
     );
-    g.add(&r);
+    // NyxOS has a VPN tab for these.
+    if !(crate::platform::PLATFORM == crate::platform::Platform::NyxOS) {
+        g.add(&r);
+    }
     let tools: Vec<&str> = [
         ("omarchy-network-band", "Wi-Fi band"),
         ("omarchy-network-speedtest", "speed test"),
@@ -876,7 +887,7 @@ pub(crate) fn ufw_group(page: &Page) {
         g.top(&n);
     }
     let on = cmd::output(&["systemctl", "is-active", "ufw.service"]).is_some_and(|s| s == "active");
-    let (r, sw) = widgets::switch_row("Block incoming connections", "Only the ports you allow get in.", on, move |now| {
+    let (r, sw) = widgets::switch_row("Firewall", "Default deny inbound", on, move |now| {
         if now != on {
             run_admin(
                 &["firewall", if now { "enable" } else { "disable" }],

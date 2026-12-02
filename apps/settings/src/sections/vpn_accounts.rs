@@ -424,6 +424,7 @@ pub fn network_page(page: &Page) {
     }
     pv.add(&card);
     pv.foot("emblem-ok-symbolic", "Import profiles and add provider accounts under Accounts → VPN.");
+    super::network::tailscale_group(page);
     services(page, || {
         ADDING.with(|a| a.set(true));
         window::rebuild_if_built("vpn");
