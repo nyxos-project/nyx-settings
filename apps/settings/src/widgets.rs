@@ -156,6 +156,8 @@ impl Page {
         // the picture sits on, then a line under it.
         let outer = vbox(0);
         outer.add_css_class("preview-pane");
+        // As tall as its stage, not the column.
+        outer.set_valign(gtk::Align::Start);
         let top = hbox(8);
         top.add_css_class("preview-top");
         top.set_visible(false);

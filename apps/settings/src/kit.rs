@@ -1,6 +1,8 @@
 //! The Settings mockup's components (docs/ux-mockups), built from the shared widgets
 //! and styled by style/kit.css: cards to choose one of a few, action tiles, device and
 //! sign-in cards, and what goes on a preview's stage.
+// The whole kit is here for the pages moving to it; not every piece has a page yet.
+#![allow(dead_code)]
 
 use crate::widgets::{hbox, label, vbox};
 use gtk::prelude::*;

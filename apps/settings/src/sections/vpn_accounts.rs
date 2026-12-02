@@ -32,11 +32,14 @@ pub fn adding() -> bool {
 fn show_add(on: bool) {
     ADDING.with(|a| a.set(on));
     window::rebuild("online-accounts");
+    window::rebuild_if_built("vpn");
 }
 
 /// Redraw the pages that show VPN services, after one is added or removed.
 fn refresh() {
     window::rebuild_if_built("online-accounts");
+    window::rebuild_if_built("vpn");
+    window::rebuild_if_built("network-vpn");
     window::rebuild_if_built("network");
 }
 
@@ -328,6 +331,87 @@ pub fn build(page: &Page) {
     widgets::keywords(
         "vpn control center tile nordvpn expressvpn proton mullvad surfshark pia windscribe wireguard openvpn",
     );
+}
+
+/// Accounts › VPN (NyxOS): the VPN accounts and imported profiles, adding one, and
+/// where connecting lives (Network). Adding one fills the page.
+pub fn page(page: &Page) {
+    if adding() {
+        add_page(page);
+        return;
+    }
+    let pv = page.split();
+    pv.head("Accounts", "", &[]);
+    pv.add(&crate::kit::consequence(
+        "Add provider accounts and profiles here. Connecting and tunnels live under Network.",
+    ));
+    let card = crate::kit::rich_card();
+    let services = installed();
+    if services.is_empty() {
+        card.append(&crate::kit::rich_row("No VPN yet", "Add one on the left", "", None).0);
+    }
+    let current = chosen();
+    for (id, name) in &services {
+        let on = current.as_deref() == Some(id.as_str());
+        let kind = if id.starts_with("nm:") { "Imported profile" } else { "Provider" };
+        card.append(&crate::kit::rich_row(name, kind, "", on.then(|| crate::kit::chip("Tile", true).upcast()).as_ref()).0);
+    }
+    pv.add(&card);
+    pv.foot("emblem-ok-symbolic", "The Control Center's VPN tile connects the one you pick.");
+    build(page);
+    let g = page.group("");
+    let (r, _) = widgets::nav_row(None, "VPN settings", "Connect, Tailscale, firewall", "", || window::navigate("network"));
+    widgets::keywords("vpn settings connect tunnel tailscale network");
+    g.add(&r);
+}
+
+/// Network › VPN (NyxOS): each VPN service with signing in and connecting, and which one
+/// the Control Center's tile connects; adding accounts and profiles is Accounts › VPN.
+pub fn network_page(page: &Page) {
+    let pv = page.split();
+    pv.head("Tunnel", "", &[]);
+    let (nm, chosen_nm) = if cmd::present("nmcli") { nm_connections() } else { (Vec::new(), None) };
+    let set_up = installed();
+    let active = active_vpn();
+    pv.add(&crate::kit::consequence(&match &active {
+        Some(name) => format!("Connected through {name}."),
+        None if set_up.is_empty() => "No VPN yet. Add a provider or a profile under Accounts → VPN.".to_string(),
+        None => "No tunnel connected. Connect one on the left.".to_string(),
+    }));
+    let card = crate::kit::rich_card();
+    let (r, _) = crate::kit::rich_row(
+        "VPN",
+        if active.is_some() { "Connected" } else { "No tunnel connected" },
+        "",
+        Some(crate::kit::chip(if active.is_some() { "On" } else { "Off" }, active.is_some()).upcast_ref()),
+    );
+    card.append(&r);
+    for (name, uuid) in &nm {
+        let tile = chosen_nm.as_deref() == Some(&format!("nm:{uuid}"));
+        card.append(&crate::kit::rich_row(name, "Imported profile", if tile { "Control Center" } else { "" }, None).0);
+    }
+    pv.add(&card);
+    pv.foot("emblem-ok-symbolic", "Import profiles and add provider accounts under Accounts → VPN.");
+    services(page, || {
+        ADDING.with(|a| a.set(true));
+        window::rebuild_if_built("vpn");
+        window::navigate("vpn");
+    });
+    let g = page.group("");
+    let (r, _) = widgets::nav_row(None, "VPN accounts & imports", "Providers and .conf / .ovpn · Accounts → VPN", "", || {
+        window::navigate("vpn")
+    });
+    widgets::keywords("vpn accounts import conf ovpn wireguard openvpn provider");
+    g.add(&r);
+}
+
+/// The VPN connected now, by NetworkManager's name for it.
+fn active_vpn() -> Option<String> {
+    let out = cmd::output(&["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active"]).unwrap_or_default();
+    out.lines()
+        .filter_map(|l| l.rsplit_once(':'))
+        .find(|(_, t)| *t == "vpn" || *t == "wireguard")
+        .map(|(n, _)| n.replace("\\:", ":"))
 }
 
 /// Every service set up, as (id, name), the way the Control Center names them.

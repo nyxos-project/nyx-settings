@@ -238,7 +238,7 @@ impl Detail {
         b.append(&gtk::Image::from_icon_name("go-previous-symbolic"));
         b.append(&gtk::Label::new(Some("Accounts")));
         back.set_child(Some(&b));
-        back.connect_clicked(|_| window::navigate("online-accounts"));
+        back.connect_clicked(|_| window::navigate("you"));
         head.append(&back);
         self.pane.append(&head);
 

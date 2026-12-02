@@ -45,13 +45,13 @@ pub fn group_blurb(group: &str) -> Option<&'static str> {
 /// A page's category, from its id, or else from the group it was written for.
 pub fn group(id: &str, group: &'static str) -> &'static str {
     match id {
-        "online-accounts" | "accounts" => "Accounts",
+        "you" | "online-accounts" | "vpn" | "accounts" => "Accounts",
         "theme" | "look" => "Appearance",
         "displays" | "nightlight" => "Displays",
         "nyx-bar" | "bar" | "plugins" | "dock" | "switcher" | "control-center" | "notifications" | "workspaces"
         | "workspace-profiles" | "rules" | "capture" => "Desktop",
         "keyboard" | "mouse" | "trackpad" | "keybindings" => "Input",
-        "wifi" | "bluetooth" | "devices" | "network" | "sharing" => "Network",
+        "wifi" | "network-vpn" | "bluetooth" | "devices" | "network" | "sharing" => "Network",
         "audio" => "Sound",
         "power" => "Power",
         "sign-in" | "idle" => "Security",
@@ -89,7 +89,9 @@ pub fn parent(id: &str) -> Option<&'static str> {
 /// The pages each category opens with, in order (its tabs); the rest follow in the
 /// order they're written.
 const FIRST: &[&str] = &[
+    "you",
     "online-accounts",
+    "vpn",
     "accounts",
     "theme",
     "look",
@@ -110,6 +112,7 @@ const FIRST: &[&str] = &[
     "keybindings",
     "network",
     "wifi",
+    "network-vpn",
     "bluetooth",
     "devices",
     "sharing",
@@ -140,7 +143,7 @@ pub fn apply(list: &mut [Section]) {
         s.group = group(s.id, s.group);
         // The mockup's tab names, and what each is for under it.
         s.title = match s.id {
-            "online-accounts" => "You",
+            "online-accounts" => "Online",
             "accounts" => "Users",
             "theme" => "Theme",
             "nyx-bar" => "Bar",
@@ -157,7 +160,7 @@ pub fn apply(list: &mut [Section]) {
         };
         s.description = match s.id {
             "home" => "This computer at a glance, and what needs you.",
-            "online-accounts" => "You, online accounts, VPN accounts, and people on this computer.",
+            "online-accounts" => "Google, Microsoft, Nextcloud, and more.",
             "accounts" => "People on this computer.",
             "theme" => "Theme, wallpaper, and fonts.",
             "look" => "Gaps, borders, glass, and motion.",
@@ -200,7 +203,7 @@ pub fn apply(list: &mut [Section]) {
             _ => s.description,
         };
         let own: Option<fn(&crate::widgets::Page)> = match s.id {
-            "online-accounts" => Some(super::accounts::build),
+            "online-accounts" => Some(super::accounts::online),
             "accounts" => Some(super::users::build),
             "region" => Some(super::region::region),
             "services" => Some(super::pages::services),
