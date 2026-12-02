@@ -910,6 +910,47 @@ fn history_row(e: &HistoryEntry) -> gtk::Box {
     r
 }
 
+/// What's waiting to update, for Software's overview: each target's name and kind, and
+/// when it was checked; `None` when it couldn't be checked.
+pub fn waiting(done: impl FnOnce(Option<(Vec<(String, String)>, i64)>) + 'static) {
+    cmd::run_async(&["nyx-system", "update", "status", "--json"], move |r| {
+        let Some(s) = r.ok().and_then(|t| serde_json::from_str::<Status>(&t).ok()) else { return done(None) };
+        let off = |kind: &str| s.policies.get(kind).is_some_and(|p| p == "off");
+        let list = s
+            .targets
+            .iter()
+            .filter(|t| t.available.is_some() && !off(&t.category))
+            .map(|t| (t.name.clone(), t.category.clone()))
+            .collect();
+        done(Some((list, s.last_checked)))
+    });
+}
+
+/// The last `n` updates that changed something: what changed (or what was asked, when
+/// it doesn't say), and when.
+pub fn recent(n: usize) -> Vec<(String, i64)> {
+    read_history(n * 3)
+        .into_iter()
+        .filter(|e| !matches!(e.result.as_str(), "failed" | "current" | "rolled-back"))
+        .take(n)
+        .map(|e| {
+            let names: Vec<&str> = e.changes.iter().filter_map(|c| c["name"].as_str()).collect();
+            let what = match names.len() {
+                0 => {
+                    let mut r = e.request.clone();
+                    if let Some(f) = r.get_mut(0..1) {
+                        f.make_ascii_uppercase();
+                    }
+                    r
+                }
+                1 | 2 => names.join(", "),
+                n => format!("{}, {} and {} more", names[0], names[1], n - 2),
+            };
+            (what, e.time)
+        })
+        .collect()
+}
+
 fn read_history(n: usize) -> Vec<HistoryEntry> {
     cmd::read(&["nyx-system", "update", "history", &n.to_string(), "--json"])
         .ok()

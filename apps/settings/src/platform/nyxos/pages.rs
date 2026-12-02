@@ -1060,7 +1060,162 @@ struct Software {
     which: Cell<usize>,
 }
 
+thread_local! {
+    /// Software's installed-apps view, and which list it opened on (0 yours, 1 everyone's).
+    static BROWSE: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+fn browse(which: Option<usize>) {
+    BROWSE.with(|b| b.set(which));
+    window::rebuild("software");
+}
+
+/// Apps & Defaults › Software: the mockup's overview (updates, the two kinds of software,
+/// the Store, Flatpak, what was updated lately), and the installed apps a level down.
 pub fn software(page: &Page) {
+    match BROWSE.with(Cell::get) {
+        Some(which) => installed_apps(page, which),
+        None => software_overview(page),
+    }
+}
+
+/// "Yesterday", "3 days ago".
+fn ago(secs: i64) -> String {
+    let now = glib::DateTime::now_local().map(|d| d.to_unix()).unwrap_or(secs);
+    match (now - secs).max(0) / 86_400 {
+        0 => "Today".into(),
+        1 => "Yesterday".into(),
+        n if n < 14 => format!("{n} days ago"),
+        n => format!("{} weeks ago", n / 7),
+    }
+}
+
+fn software_overview(page: &Page) {
+    let s = nyxos::settings();
+    let installed: Installed = cmd::read(&["nyx-system", "catalog", "installed", "--json"])
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let everyone = installed.movable.len() + s.packages.len() + s.nyx_apps.len();
+
+    // The preview: what's waiting in the Store, then where apps come from.
+    let pv = page.split();
+    pv.head("Store", "", &[]);
+    let column = preview_column(&pv);
+    column.set_vexpand(true);
+    column.set_valign(gtk::Align::Center);
+    let big = crate::kit::consequence("Checking for updates…");
+    column.append(&big);
+    let waiting_card = crate::kit::rich_card();
+    column.append(&waiting_card);
+    let open_store = || {
+        let _ = std::process::Command::new("nyx-store").spawn();
+    };
+    let (store_row, _) = crate::kit::rich_row("Store", "Browse apps for you or everyone", "Open", None);
+    let click = gtk::GestureClick::new();
+    click.connect_released(move |_, _, _, _| open_store());
+    store_row.add_controller(click);
+    store_row.set_cursor_from_name(Some("pointer"));
+    let store_card = crate::kit::rich_card();
+    store_card.append(&store_row);
+    column.append(&store_card);
+    pv.foot("dialog-information-symbolic", "Other accounts on this computer install their own.");
+
+    let g = page.group("");
+    let update = gtk::Button::with_label("Update");
+    update.connect_clicked(|_| super::updates::update(&[], "Updating everything. This can take a while."));
+    let up_row = widgets::row("Updates", "Checking…", Some(update.upcast_ref()));
+    widgets::keywords("update upgrade new versions waiting");
+    g.add(&up_row);
+    // The description is the second label in the row's text.
+    let up_desc = up_row.first_child().and_then(|t| t.last_child()).and_downcast::<gtk::Label>();
+    {
+        let update = update.clone();
+        let waiting_card = waiting_card.clone();
+        super::updates::waiting(move |r| {
+            let Some((list, checked)) = r else {
+                big.set_text("Updates couldn't be checked");
+                if let Some(d) = &up_desc {
+                    d.set_text("Not checked");
+                }
+                return;
+            };
+            let n = list.len();
+            let now = glib::DateTime::now_local().map(|d| d.to_unix()).unwrap_or(checked);
+            let when = if checked <= 0 || now - checked < 3600 { "just now".to_string() } else { ago(checked).to_lowercase() };
+            big.set_text(&match n {
+                0 => format!("Up to date · checked {when}."),
+                1 => format!("1 update waiting · checked {when}."),
+                n => format!("{n} updates waiting · checked {when}."),
+            });
+            if let Some(d) = &up_desc {
+                d.set_text(&if n == 0 { "Up to date".to_string() } else { format!("{n} waiting") });
+            }
+            if n > 0 {
+                update.add_css_class("suggested-action");
+            }
+            for (name, kind) in list.iter().take(5) {
+                let kind = match kind.as_str() {
+                    "system" => "System",
+                    "applications" => "App",
+                    "developer-tools" => "Developer tool",
+                    "firmware" => "Firmware",
+                    other => other,
+                };
+                waiting_card.append(&crate::kit::rich_row(name, kind, "Update", None).0);
+            }
+            waiting_card.set_visible(n > 0);
+        });
+    }
+    let browse_button = |which: usize| {
+        let b = gtk::Button::with_label("Browse");
+        b.connect_clicked(move |_| browse(Some(which)));
+        b
+    };
+    let r = widgets::row("For you", &format!("Your account · {}", installed.for_you.len()), Some(browse_button(0).upcast_ref()));
+    widgets::keywords("installed my apps profile remove uninstall yours");
+    g.add(&r);
+    let r = widgets::row("For everyone", &format!("System-wide · {everyone}"), Some(browse_button(1).upcast_ref()));
+    widgets::keywords("move my account per user everyone system wide nixpkgs");
+    g.add(&r);
+    let open = gtk::Button::with_label("Open");
+    open.connect_clicked(move |_| open_store());
+    g.add(&widgets::row("Open Store", "", Some(open.upcast_ref())));
+    widgets::keywords("nyx store install apps catalog flathub nixpkgs welcome");
+    let manage = gtk::Button::with_label("Manage");
+    manage.connect_clicked(|_| browse(Some(0)));
+    g.add(&widgets::row("Installed apps", "", Some(manage.upcast_ref())));
+    widgets::keywords("installed apps remove uninstall manage");
+    let unfree = gtk::Label::new(Some(&match s.unfree.len() {
+        0 => "None".to_string(),
+        n => format!("{n} accepted"),
+    }));
+    unfree.add_css_class("dim");
+    let r = widgets::row("Unfree software", "Accepted one app at a time", Some(unfree.upcast_ref()));
+    r.set_tooltip_text(Some("Installing an app with an unfree license asks first, and accepts it for that app only."));
+    widgets::keywords("unfree license nonfree proprietary allow");
+    g.add(&r);
+    let flatpak = s.services.get("flatpak").copied().unwrap_or(cmd::present("flatpak"));
+    let (r, _) = widgets::nav_row(None, "Flatpak", "Optional", if flatpak { "On" } else { "Off" }, || {
+        window::navigate("services")
+    });
+    widgets::keywords("flatpak flathub sandbox");
+    g.add(&r);
+
+    // The latest of each kind of update (automatic ones look alike).
+    let mut recent = super::updates::recent(8);
+    let mut seen = std::collections::HashSet::new();
+    recent.retain(|(what, _)| seen.insert(what.clone()));
+    if !recent.is_empty() {
+        let g = page.group("Recently updated");
+        for (what, when) in recent.into_iter().take(3) {
+            g.add(&widgets::row(&what, &ago(when), None));
+        }
+    }
+}
+
+fn installed_apps(page: &Page, start: usize) {
+    page.back_to(|| browse(None));
     let s = nyxos::settings();
     let installed: Installed = cmd::read(&["nyx-system", "catalog", "installed", "--json"])
         .ok()
@@ -1206,7 +1361,7 @@ pub fn software(page: &Page) {
             ("mine".to_string(), format!("For you · {}", sw.lists[0].len())),
             ("all".to_string(), format!("For everyone · {}", sw.lists[1].len())),
         ],
-        "mine",
+        if start == 1 { "all" } else { "mine" },
         move |v| {
             let which = usize::from(v == "all");
             ls[0].set_visible(which == 0);
@@ -1267,7 +1422,7 @@ pub fn software(page: &Page) {
         } else {
             "move my account per user everyone system wide reset nixpkgs"
         });
-        list.set_visible(which == 0);
+        list.set_visible(which == start);
         g.add(list);
     }
     {
@@ -1293,7 +1448,8 @@ pub fn software(page: &Page) {
     ));
     widgets::keywords("nyx store install apps catalog flathub nixpkgs welcome");
 
-    show_item(&sw, 0, (!sw.lists[0].is_empty()).then_some(0));
+    sw.which.set(start);
+    show_item(&sw, start, (!sw.lists[start].is_empty()).then_some(0));
 }
 
 /// The picked app's card, or what the list is for when it's empty.
