@@ -10,6 +10,7 @@ use std::rc::Rc;
 pub mod about;
 pub mod account_icons;
 pub mod accounts;
+pub mod agents;
 pub mod ai;
 pub mod apps;
 pub mod arrange;
@@ -141,6 +142,8 @@ fn extension_group(category: &str) -> &'static str {
 fn extension_sections(fresh: bool) -> Vec<Section> {
     ext::all_pages(fresh)
         .into_iter()
+        // NyxOS has AI › Agents built in, over the same config.toml as Nyx Agents' page.
+        .filter(|r| !(nyxos_only() && r.section_id() == "agents.agents"))
         .map(|r| Section {
             id: intern(&r.section_id()),
             title: intern(&r.page.title),
@@ -154,6 +157,10 @@ fn extension_sections(fresh: bool) -> Vec<Section> {
             needs: &[],
         })
         .collect()
+}
+
+fn agents_config() -> Vec<PathBuf> {
+    vec![paths::config_home().join("nyx-agents/config.toml")]
 }
 
 fn ai_config() -> Vec<PathBuf> {
@@ -723,6 +730,18 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             build: Build::Native(assistant::models::build),
             visible: always,
             needs: &["program:nyx-assistant"],
+        },
+        Section {
+            id: "agents",
+            title: "Agents",
+            icon: "utilities-terminal-symbolic",
+            group: "Assistant & AI",
+            description: "Coding agents: notifications, default agent, quotas.",
+            keywords: "agents coding claude codex cursor grok antigravity notifications quota usage session manager ai hub",
+            files: agents_config,
+            build: Build::Native(agents::build),
+            visible: nyxos_only,
+            needs: &[],
         },
         Section {
             id: "local-ai",

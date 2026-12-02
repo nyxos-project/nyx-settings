@@ -518,6 +518,11 @@ pub fn build(page: &Page) {
     );
     widgets::keywords(&format!("files and links xdg mime open with {}", words.join(" ")));
     g.add(&r);
+    if PLATFORM == Platform::NyxOS {
+        let (r, _) = widgets::nav_row(None, "Agents settings", "Notifications & quotas", "", || window::navigate("agents"));
+        widgets::keywords("agents coding notifications quota");
+        g.add(&r);
+    }
     if installed("nyx-browser") {
         let (r, _) = widgets::nav_row(
             Some("web-browser-symbolic"),
