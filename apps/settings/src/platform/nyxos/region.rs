@@ -652,12 +652,6 @@ fn cap_control(row: &gtk::Box, max: i32) {
     }
 }
 
-/// A row with an icon on a tile before its text, made from an ordinary one.
-fn with_tile(row: &gtk::Box, icon: &str) {
-    row.prepend(&widgets::tile(icon));
-    row.add_css_class("with-tile");
-}
-
 pub fn region(page: &Page) {
     let s = nyxos::settings();
     let pending = Pending::new("region");
@@ -748,8 +742,52 @@ pub fn region(page: &Page) {
         });
     }
 
-    // The controls: date and time, language and keyboard, this computer.
-    let g = page.group("Date and time");
+    // The mockup's one list: the computer's name, the time zone and clock, the language
+    // and formats; the keyboard and the time now under More.
+    let g = page.group("");
+    let (r, entry) = widgets::entry_row("Computer name", "", &host, "nyxos", |_| {});
+    r.set_tooltip_text(Some("Seen by other computers."));
+    mark_system(&r);
+    let mark = Rc::new(RowMark::new(&r));
+    {
+        let (p, now, mark) = (pending.clone(), host.clone(), mark.clone());
+        let check = move |name: &str| {
+            let name = name.trim().to_string();
+            if name != now && !valid_hostname(&name) {
+                window::toast("A name is letters, digits and dashes, not at either end, up to 63");
+                p.set("hostname", None);
+                mark.set(None);
+                return;
+            }
+            let changed = name != now;
+            p.set_shown("hostname", changed.then(|| Change::Hostname { value: Some(name.clone()) }), &now, &name);
+            mark.set(changed.then_some(now.as_str()));
+        };
+        let c1 = check.clone();
+        entry.connect_activate(move |e| c1(&e.text()));
+        let focus = gtk::EventControllerFocus::new();
+        let e2 = entry.clone();
+        focus.connect_leave(move |_| check(&e2.text()));
+        entry.add_controller(focus);
+    }
+    {
+        // The picture follows the name as it's typed.
+        let fallback = host.clone();
+        entry.connect_changed(move |e| {
+            let t = e.text().trim().to_string();
+            let t = if t.is_empty() { fallback.clone() } else { t };
+            name_label.set_text(&t);
+            address.set_text(&format!("{t}.local"));
+        });
+    }
+    entry.add_css_class("mono");
+    entry.set_width_chars(12);
+    widgets::keywords("hostname computer name network");
+    cap_control(&r, 130);
+    g.add(&r);
+
+
+
     let zones: Vec<(String, String)> = cmd::output(&["timedatectl", "list-timezones"])
         .unwrap_or_default()
         .lines()
@@ -764,8 +802,8 @@ pub fn region(page: &Page) {
         parts.extend(offset(&tz_now).map(utc_text));
         if tz_now.is_empty() { String::new() } else { parts.join(" · ") }
     };
-    let (r, dd) = widgets::choice_row("Time zone", &here, zones.clone(), &tz_now, |_| {});
-    with_tile(&r, "web-browser-symbolic");
+    let (r, dd) = widgets::choice_row("Time zone", "", zones.clone(), &tz_now, |_| {});
+    r.set_tooltip_text(Some(&here));
     mark_system(&r);
     let mark = RowMark::new(&r);
     {
@@ -785,16 +823,43 @@ pub fn region(page: &Page) {
     widgets::keywords("timezone zone clock city");
     cap_control(&r, 130);
     g.add(&r);
-    let clock = cmd::output(&["date", "+%A %e %B, %H:%M"]).unwrap_or_default();
-    let (r, _) = widgets::info_row("Now", clock.split_whitespace().collect::<Vec<_>>().join(" ").as_str());
-    with_tile(&r, "preferences-system-time-symbolic");
+    let ntp = cmd::output(&["timedatectl", "show", "-p", "NTP", "--value"]).is_some_and(|v| v.trim() == "yes");
+    let (r, _) = widgets::switch_row("Set time automatically", "", ntp, move |on| {
+        if on == ntp {
+            return;
+        }
+        cmd::run_async(&["timedatectl", "set-ntp", if on { "true" } else { "false" }], move |r| match r {
+            Ok(_) => window::toast(if on { "Automatic time is on" } else { "Automatic time is off" }),
+            Err(e) => window::toast(&format!("Couldn't change it: {e}")),
+        });
+    });
+    r.set_tooltip_text(Some("From the internet, kept in sync"));
+    widgets::keywords("ntp network time sync clock automatic");
+    g.add(&r);
+    // The bar's clock: 24-hour, or what the language uses.
+    let doc = crate::sections::nyxbar::read_user();
+    let hours = doc
+        .get("plugins")
+        .and_then(|p| p.get("nyx.clock"))
+        .and_then(|c| c.get("hours"))
+        .and_then(|h| h.as_str())
+        .unwrap_or("auto")
+        .to_string();
+    let twelve = state.borrow().formats_now.as_ref().is_some_and(|f| f.twelve_hour);
+    let on = hours == "24" || (hours == "auto" && !twelve);
+    let (r, _) = widgets::switch_row("24-hour time", "", on, |on| {
+        let mut doc = crate::sections::nyxbar::read_user();
+        crate::sections::nyxbar::set_plugin(&mut doc, "nyx.clock", "hours", if on { "24" } else { "12" });
+        crate::sections::nyxbar::write_user(&doc);
+    });
+    r.set_tooltip_text(Some("The clock on the bar"));
+    widgets::keywords("12-hour 24-hour clock am pm military");
     g.add(&r);
 
-    let g = page.group("Language and keyboard");
     let locales = with_current(options(LOCALES), &lang);
     let normal = "Menus, dates, numbers and money.";
-    let (r, _) = widgets::choice_row("Language and formats", normal, locales.clone(), &lang, |_| {});
-    with_tile(&r, "preferences-desktop-locale-symbolic");
+    let (r, _) = widgets::choice_row("Language", "", locales.clone(), &lang, |_| {});
+    r.set_tooltip_text(Some(normal));
     mark_system(&r);
     let mark = RowMark::new(&r);
     if let Some(dd) = r.last_child().and_downcast::<gtk::DropDown>() {
@@ -833,10 +898,18 @@ pub fn region(page: &Page) {
     widgets::keywords("language locale format region translation");
     cap_control(&r, 130);
     g.add(&r);
+    let same = gtk::Label::new(Some("Same as language"));
+    same.add_css_class("dim");
+    g.add(&widgets::row("Formats", "Dates, numbers", Some(same.upcast_ref())));
+    widgets::keywords("formats date number money currency week");
+
+    let g = page.group("More");
+    let clock = cmd::output(&["date", "+%A %e %B, %H:%M"]).unwrap_or_default();
+    let (r, _) = widgets::info_row("Now", clock.split_whitespace().collect::<Vec<_>>().join(" ").as_str());
+    g.add(&r);
     let kb = s.keyboard_layout.clone().unwrap_or_else(|| "us".into());
     let keyboards = with_current(options(KEYBOARDS), &kb);
-    let (r, _) = widgets::choice_row("Keyboard layout", "On the desktop and the console.", keyboards.clone(), &kb, |_| {});
-    with_tile(&r, "input-keyboard-symbolic");
+    let (r, _) = widgets::choice_row("Keyboard layout", "Desktop and console", keyboards.clone(), &kb, |_| {});
     mark_system(&r);
     let mark = RowMark::new(&r);
     if let Some(dd) = r.last_child().and_downcast::<gtk::DropDown>() {
@@ -855,53 +928,11 @@ pub fn region(page: &Page) {
     let (r, _) = widgets::nav_row(
         Some("preferences-desktop-keyboard-symbolic"),
         "More layouts",
-        "To switch between while you type.",
+        "To switch between",
         "Keyboard",
         || window::navigate("keyboard"),
     );
     widgets::keywords("layouts switch input sources");
-    g.add(&r);
-
-    let g = page.group("This computer");
-    let (r, entry) = widgets::entry_row("Name", "Seen by other computers.", &host, "nyxos", |_| {});
-    with_tile(&r, "computer-symbolic");
-    mark_system(&r);
-    let mark = Rc::new(RowMark::new(&r));
-    {
-        let (p, now, mark) = (pending.clone(), host.clone(), mark.clone());
-        let check = move |name: &str| {
-            let name = name.trim().to_string();
-            if name != now && !valid_hostname(&name) {
-                window::toast("A name is letters, digits and dashes, not at either end, up to 63");
-                p.set("hostname", None);
-                mark.set(None);
-                return;
-            }
-            let changed = name != now;
-            p.set_shown("hostname", changed.then(|| Change::Hostname { value: Some(name.clone()) }), &now, &name);
-            mark.set(changed.then_some(now.as_str()));
-        };
-        let c1 = check.clone();
-        entry.connect_activate(move |e| c1(&e.text()));
-        let focus = gtk::EventControllerFocus::new();
-        let e2 = entry.clone();
-        focus.connect_leave(move |_| check(&e2.text()));
-        entry.add_controller(focus);
-    }
-    {
-        // The picture follows the name as it's typed.
-        let fallback = host.clone();
-        entry.connect_changed(move |e| {
-            let t = e.text().trim().to_string();
-            let t = if t.is_empty() { fallback.clone() } else { t };
-            name_label.set_text(&t);
-            address.set_text(&format!("{t}.local"));
-        });
-    }
-    entry.add_css_class("mono");
-    entry.set_width_chars(12);
-    widgets::keywords("hostname computer name network");
-    cap_control(&r, 130);
     g.add(&r);
 
     pending.place(page);
