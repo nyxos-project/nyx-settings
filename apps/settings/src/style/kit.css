@@ -516,6 +516,10 @@ window.settings-window .settings-option.auth-card.missing .row-tile {
   color: @theme_accent;
 }
 
+.auth-card .auth-icon > image {
+  -gtk-icon-size: 15px;
+}
+
 .auth-card.missing .auth-icon {
   opacity: 0.55;
 }
@@ -716,3 +720,16 @@ popover.search-pop button.search-hit-row:hover {
   padding: 16px;
   color: @theme_text_tertiary;
 }
+
+/* The default apps' tiles, each in the mockup's colour for its kind of app. */
+window.settings-window .row-tile.app-tone-blue { color: #3d8ae8; }
+window.settings-window .row-tile.app-tone-green { color: #59d45b; }
+window.settings-window .row-tile.app-tone-teal { color: #3cc4c9; }
+window.settings-window .row-tile.app-tone-lime { color: #9ece6a; }
+window.settings-window .row-tile.app-tone-yellow { color: #eeb43f; }
+window.settings-window .row-tile.app-tone-violet { color: #8b6cf0; }
+window.settings-window .row-tile.app-tone-magenta { color: #c95fc6; }
+window.settings-window .row-tile.app-tone-orange { color: #f5875a; }
+window.settings-window .row-tile.app-tone-red { color: #f2655f; }
+window.settings-window .row-tile.app-tone-grey { color: #9ea2bf; }
+window.settings-window .row-tile.app-tone-sky { color: #7dcfff; }

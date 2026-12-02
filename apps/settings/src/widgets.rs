@@ -40,6 +40,11 @@ fn register(row: &impl IsA<gtk::Widget>, title: &str, desc: &str, keywords: &str
     });
 }
 
+/// Let search find a widget that isn't one of the row builders' (a card, say).
+pub fn searchable(w: &impl IsA<gtk::Widget>, title: &str, desc: &str) {
+    register(w, title, desc, "");
+}
+
 /// Extra search words for the most recently added row.
 pub fn keywords(words: &str) {
     SEARCH.with(|s| {

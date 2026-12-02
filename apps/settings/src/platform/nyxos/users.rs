@@ -55,7 +55,7 @@ fn set_password(user: String, password: String) {
     with_stdin(vec!["password".into(), user], password, "Changing the password…", "Password changed");
 }
 
-fn password_dialog(user: String, mine: bool) {
+pub(crate) fn password_dialog(user: String, mine: bool) {
     ask(
         if mine { "Change your password" } else { "Set a password" },
         if mine { "You're asked for the one you have now." } else { "An administrator's password is asked for." },

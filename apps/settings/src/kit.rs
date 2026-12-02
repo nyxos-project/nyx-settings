@@ -183,12 +183,15 @@ pub fn auth_card(icon: &str, name: &str, detail: &str, ready: bool, actions: &[&
     let top = hbox(10);
     let i = hbox(0);
     i.add_css_class("auth-icon");
+    i.set_hexpand(false);
+    i.set_size_request(28, 28);
     let img = gtk::Image::from_icon_name(icon);
     img.set_hexpand(true);
     img.set_halign(gtk::Align::Center);
     i.append(&img);
     top.append(&i);
     let n = label(name, "auth-name");
+    n.set_hexpand(true);
     n.set_valign(gtk::Align::Center);
     top.append(&n);
     card.append(&top);

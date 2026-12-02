@@ -460,10 +460,17 @@ pub fn build(page: &Page) {
         }
         fingerprint_row(&ways_h, &s["fingerprint"], places("fingerprint"));
         keys_row(&ways_h, &s["keys"]);
-        let r = widgets::icon_row("dialog-password-symbolic", "Password", "Always works, everywhere", None);
-        pill_row(&r, "On", "ok");
-        widgets::keywords("password");
-        ways_h.append(&r);
+        let change = gtk::Button::with_label("Change");
+        change.connect_clicked(|_| {
+            if nyxos() {
+                let me = gtk::glib::user_name().to_string_lossy().to_string();
+                crate::platform::nyxos::users::password_dialog(me, true);
+            } else {
+                in_terminal("passwd");
+            }
+        });
+        way_card(&ways_h, "dialog-password-symbolic", "Password", "Always available", "Always works, everywhere", true, &[change.upcast()]);
+        widgets::keywords("password passwd change");
         auth_cards(&ways_h);
 
         let n_ssh = s["ssh_keys"].as_array().map_or(0, Vec::len);
@@ -497,44 +504,22 @@ fn auth_cards(h: &gtk::Box) {
     grid.set_column_spacing(8);
     grid.set_row_spacing(8);
     // The mockup's order: Password, Fingerprint, Face, Security key.
-    let ways = ["Password", "Fingerprint", "Face", "Security keys"];
+    let ways = ["Password", "Fingerprint", "Face", "Security key"];
     let mut rest = Vec::new();
-    let mut cards: Vec<(usize, gtk::Box)> = Vec::new();
+    let mut cards = Vec::new();
     let mut c = h.first_child();
-    while let Some(row) = c {
-        c = row.next_sibling();
-        let title = row_title(&row);
-        let Some(at) = ways.iter().position(|w| title.as_deref() == Some(*w)) else {
-            rest.push(row);
-            continue;
-        };
-        let Some(r) = row.clone().downcast::<gtk::Box>().ok() else { continue };
-        cards.push((at, r));
+    while let Some(w) = c {
+        c = w.next_sibling();
+        match ways.iter().position(|n| w.has_css_class("auth-card") && w.widget_name() == *n) {
+            Some(at) => cards.push((at, w)),
+            None => rest.push(w),
+        }
     }
     cards.sort_by_key(|(at, _)| *at);
-    for (n, (_, r)) in cards.into_iter().enumerate() {
+    for (n, (_, card)) in cards.into_iter().enumerate() {
         let n = n as i32;
-        h.remove(&r);
-        r.set_orientation(gtk::Orientation::Vertical);
-        r.set_spacing(8);
-        r.set_valign(gtk::Align::Fill);
-        r.add_css_class("auth-card");
-        let ready = descendant_with(r.upcast_ref(), "acc-pill").is_some_and(|p| p.has_css_class("ok"));
-        r.add_css_class(if ready { "ready" } else { "missing" });
-        let mut k = r.first_child();
-        while let Some(part) = k {
-            k = part.next_sibling();
-            if part.has_css_class("row-tile") {
-                part.set_visible(true);
-                part.add_css_class("auth-icon");
-                part.set_halign(gtk::Align::Start);
-            } else if !part.has_css_class("row-text") {
-                part.set_halign(gtk::Align::Start);
-                part.set_vexpand(true);
-                part.set_valign(gtk::Align::End);
-            }
-        }
-        grid.attach(&r, n % 2, n / 2, 1, 1);
+        h.remove(&card);
+        grid.attach(&card, n % 2, n / 2, 1, 1);
     }
     for row in &rest {
         h.remove(row);
@@ -546,13 +531,37 @@ fn auth_cards(h: &gtk::Box) {
     }
 }
 
-fn row_title(row: &gtk::Widget) -> Option<String> {
-    descendant_with(row, "settings-option-title").and_downcast::<gtk::Label>().map(|l| l.text().to_string())
+/// One way to sign in as a card: its icon and name, a few words on how it stands (the
+/// whole story in the tooltip), and its buttons.
+fn way_card(h: &gtk::Box, icon: &str, name: &str, detail: &str, tip: &str, ready: bool, actions: &[gtk::Widget]) -> gtk::Box {
+    let refs: Vec<&gtk::Widget> = actions.iter().collect();
+    let card = crate::kit::auth_card(icon, name, detail, ready, &refs);
+    card.set_widget_name(name);
+    if !tip.is_empty() && tip != detail {
+        card.set_tooltip_text(Some(tip));
+    }
+    widgets::searchable(&card, name, &format!("{detail} {tip}"));
+    h.append(&card);
+    card
 }
 
-fn descendant_with(w: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
-    std::iter::successors(w.first_child(), |c| c.next_sibling())
-        .find_map(|c| if c.has_css_class(class) { Some(c) } else { descendant_with(&c, class) })
+/// Buttons that don't fit on a card, behind a "…" menu.
+fn overflow(buttons: &[gtk::Button]) -> gtk::Widget {
+    let menu = gtk::MenuButton::new();
+    menu.set_icon_name("view-more-symbolic");
+    menu.add_css_class("flat");
+    menu.set_tooltip_text(Some("More"));
+    let list = widgets::vbox(2);
+    let popover = gtk::Popover::new();
+    for b in buttons {
+        b.add_css_class("flat");
+        let pop = popover.clone();
+        b.connect_clicked(move |_| pop.popdown());
+        list.append(b);
+    }
+    popover.set_child(Some(&list));
+    menu.set_popover(Some(&popover));
+    menu.upcast()
 }
 
 /// The table: a column per way, a row per place, a tick where that way works there.
@@ -1269,9 +1278,9 @@ mod face_setup_tests {
 }
 
 fn face_row(h: &gtk::Box, face: &Value, places: usize) {
-    let controls = widgets::hbox(8);
-    let (desc, on, reach) = if face.is_null() {
-        ("No camera found".to_string(), false, String::new())
+    let mut controls: Vec<gtk::Widget> = Vec::new();
+    let (detail, tip, on) = if face.is_null() {
+        ("No camera found".to_string(), String::new(), false)
     } else if face["ready"] == true {
         let camera = face["camera"].as_str().unwrap_or("camera");
         let reach = if face["level"] == "one-factor" {
@@ -1281,21 +1290,21 @@ fn face_row(h: &gtk::Box, face: &Value, places: usize) {
         };
         let b = gtk::Button::with_label("Manage");
         b.connect_clicked(|_| in_terminal("nyx-authctl face manage"));
-        controls.append(&b);
+        controls.push(b.upcast());
         if nyxos() && face["backend"] == "Irlume" {
             let verify = gtk::Button::with_label("Verify");
             verify.connect_clicked(|_| face_setup(FaceSetup::Verify));
-            controls.append(&verify);
             let replace = gtk::Button::with_label("Re-enroll");
             replace.connect_clicked(|_| face_setup(FaceSetup::Replace));
-            controls.append(&replace);
+            controls.push(overflow(&[verify, replace]));
         }
         let backend = face["backend"].as_str().unwrap_or("");
-        let mut parts = vec![format!("{backend} · {camera} camera").trim_start_matches(" · ").to_string()];
-        if places > 0 {
-            parts.push(format!("{places} place{}", if places == 1 { "" } else { "s" }));
-        }
-        (parts.join(" · "), true, reach.to_string())
+        let about = format!("{backend} · {camera} camera").trim_start_matches(" · ").to_string();
+        let detail = match places {
+            0 => "Enrolled".to_string(),
+            n => format!("Enrolled · {n} place{}", if n == 1 { "" } else { "s" }),
+        };
+        (detail, format!("{about}. {reach}"), true)
     } else if face["installed"] == true {
         let b = gtk::Button::with_label("Set up");
         b.add_css_class("suggested-action");
@@ -1307,12 +1316,9 @@ fn face_row(h: &gtk::Box, face: &Value, places: usize) {
                 in_terminal("nyx-authctl face enroll");
             }
         });
-        controls.append(&b);
-        (
-            format!("{} is installed. Look at the camera to enroll your face.", face["backend"].as_str().unwrap_or("")),
-            false,
-            String::new(),
-        )
+        controls.push(b.upcast());
+        let tip = format!("{} is installed. Look at the camera to enroll your face.", face["backend"].as_str().unwrap_or(""));
+        ("Not set up".to_string(), tip, false)
     } else {
         let backend = face["backend"].as_str().unwrap_or("Irlume").to_lowercase();
         let b = gtk::Button::with_label(if nyxos() { "Turn on" } else { "Install" });
@@ -1324,38 +1330,31 @@ fn face_row(h: &gtk::Box, face: &Value, places: usize) {
                 in_terminal(&format!("yay -S {backend}"))
             }
         });
-        controls.append(&b);
-        (face["reason"].as_str().unwrap_or("").to_string(), false, String::new())
+        controls.push(b.upcast());
+        ("Not turned on".to_string(), face["reason"].as_str().unwrap_or("").to_string(), false)
     };
-    let r = widgets::icon_row("camera-web-symbolic", "Face", &desc, Some(controls.upcast_ref()));
-    if !reach.is_empty() {
-        r.set_tooltip_text(Some(&reach));
-    }
-    if on {
-        pill_row(&r, "On", "ok");
-    }
+    way_card(h, "camera-web-symbolic", "Face", &detail, &tip, on, &controls);
     widgets::keywords("face recognition irlume gaze camera infrared windows hello");
-    h.append(&r);
 }
 
 fn fingerprint_row(h: &gtk::Box, fp: &Value, places: usize) {
-    let controls = widgets::hbox(8);
+    let mut controls: Vec<gtk::Widget> = Vec::new();
     let n = fingers(fp);
-    let desc = match fp["state"].as_str() {
+    let (detail, tip) = match fp["state"].as_str() {
         Some("ready") => {
             let readers = fp["readers"].as_array().cloned().unwrap_or_default();
             let name = readers.first().and_then(|r| r["name"].as_str()).unwrap_or("Fingerprint reader").to_string();
             let b = gtk::Button::with_label(if n == 0 { "Set up" } else { "Add a finger" });
             b.connect_clicked(|_| in_terminal("nyx-authctl finger enroll"));
-            controls.append(&b);
+            controls.push(b.upcast());
             if n == 0 {
-                format!("{name} · no fingers yet")
+                ("Not set up".to_string(), format!("{name} · no fingers yet"))
             } else {
-                let mut d = format!("{name} · {n} finger{}", if n == 1 { "" } else { "s" });
+                let mut tip = name;
                 if places > 0 {
-                    d.push_str(&format!(" · {places} place{}", if places == 1 { "" } else { "s" }));
+                    tip.push_str(&format!(" · works in {places} place{}", if places == 1 { "" } else { "s" }));
                 }
-                d
+                (format!("{n} finger{} enrolled", if n == 1 { "" } else { "s" }), tip)
             }
         }
         Some("not-installed") => {
@@ -1367,23 +1366,17 @@ fn fingerprint_row(h: &gtk::Box, fp: &Value, places: usize) {
                     in_terminal("sudo pacman -S --needed fprintd libfprint")
                 }
             });
-            controls.append(&b);
-            "A reader is connected, but fprintd isn't installed".to_string()
+            controls.push(b.upcast());
+            ("Not turned on".to_string(), "A reader is connected, but fprintd isn't installed".to_string())
         }
-        Some("error") => format!("The fingerprint service didn't answer: {}", fp["message"].as_str().unwrap_or("")),
-        _ => "No reader found. A supported USB reader works too".to_string(),
+        Some("error") => {
+            ("Not answering".to_string(), format!("The fingerprint service didn't answer: {}", fp["message"].as_str().unwrap_or("")))
+        }
+        _ => ("No reader found".to_string(), "A supported USB reader works too".to_string()),
     };
-    let r = widgets::icon_row("auth-fingerprint-symbolic", "Fingerprint", &desc, Some(controls.upcast_ref()));
-    // No reader and nothing set up: nothing to do here until one is plugged in.
     crate::capability::rebuild_on(&["hw:fingerprint"], "sign-in");
-    if n == 0 && !matches!(fp["state"].as_str(), Some("ready" | "not-installed" | "error")) {
-        crate::capability::bind(&r, &["hw:fingerprint"]);
-    }
-    if n > 0 {
-        pill_row(&r, "On", "ok");
-    }
+    way_card(h, "auth-fingerprint-symbolic", "Fingerprint", &detail, &tip, n > 0, &controls);
     widgets::keywords("fingerprint fprintd reader finger biometric");
-    h.append(&r);
 }
 
 /// Names are passed to a shell, so only plain characters are allowed.
@@ -1395,7 +1388,7 @@ fn safe_name(name: &str) -> Option<String> {
     ok.then(|| name.to_string())
 }
 
-/// The security keys, as one row that opens their own page.
+/// The security keys, as a card whose button opens their own page.
 fn keys_row(h: &gtk::Box, keys: &Value) {
     let keys = keys.as_array().cloned().unwrap_or_default();
     let names: Vec<String> = keys
@@ -1405,18 +1398,19 @@ fn keys_row(h: &gtk::Box, keys: &Value) {
             if k["role"] == "backup" { format!("{name} as backup") } else { name.to_string() }
         })
         .collect();
-    let desc = match names.len() {
-        0 => "Register a YubiKey or another FIDO2 key".to_string(),
-        1 => format!("{}. Add a backup too", names[0]),
-        _ => names.join(", "),
+    let (detail, tip) = match names.len() {
+        0 => ("None added".to_string(), "Register a YubiKey or another FIDO2 key".to_string()),
+        1 => ("1 added".to_string(), format!("{}. Add a backup too", names[0])),
+        n => (format!("{n} added"), names.join(", ")),
     };
-    let value = if keys.is_empty() { String::new() } else { keys.len().to_string() };
-    let (r, _) = widgets::nav_row(Some("media-flash-symbolic"), "Security keys", &desc, &value, move || {
+    let b = gtk::Button::with_label(if keys.is_empty() { "Add" } else { "Manage" });
+    let ready = !keys.is_empty();
+    b.connect_clicked(move |_| {
         let keys = keys.clone();
         widgets::subpage("Security keys", 600, move |p| keys_page(p, &keys));
     });
+    way_card(h, "media-flash-symbolic", "Security key", &detail, &tip, ready, &[b.upcast()]);
     widgets::keywords("security key yubikey fido2 u2f add register backup remove");
-    h.append(&r);
 }
 
 fn keys_page(page: &Page, keys: &[Value]) {

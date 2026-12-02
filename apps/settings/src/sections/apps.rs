@@ -119,11 +119,32 @@ fn app_row(
         }
     });
     let r = widgets::icon_row(icon, title, desc, Some(dd.upcast_ref()));
-    // The mockup's default-app rows lead with their tile.
+    // The mockup's default-app rows lead with their tile, each in its app's colour.
     if let Some(tile) = r.first_child().filter(|t| t.has_css_class("row-tile")) {
         tile.set_visible(true);
+        if let Some(tone) = tone(title) {
+            tile.add_css_class(tone);
+        }
     }
     r
+}
+
+/// The mockup's colour for each kind of default app (style/kit.css `.app-tone-*`).
+fn tone(title: &str) -> Option<&'static str> {
+    Some(match title {
+        "Web browser" => "app-tone-blue",
+        "Mail" => "app-tone-green",
+        "Calendar" => "app-tone-teal",
+        "Terminal" => "app-tone-lime",
+        "Files" => "app-tone-yellow",
+        "Text editor" => "app-tone-violet",
+        "Music" => "app-tone-magenta",
+        "Images" => "app-tone-orange",
+        "Video" => "app-tone-red",
+        "PDF" => "app-tone-grey",
+        "Default agent" | "Coding agent" => "app-tone-sky",
+        _ => return None,
+    })
 }
 
 /// A choice set by one of Omarchy's `omarchy-default-*` commands.
@@ -160,8 +181,7 @@ fn category(title: &str) -> Option<&'static Category> {
 }
 
 /// The browser, email and files apps.
-fn everyday(page: &Page, icons: &Icons) {
-    let g = page.group("Common apps");
+fn everyday(g: &widgets::Group, icons: &Icons) {
     match PLATFORM {
         Platform::Omarchy => g.add(&default_row(
             icons,
@@ -204,8 +224,7 @@ fn everyday(page: &Page, icons: &Icons) {
 }
 
 /// The terminal, the editor and the coding agent.
-fn tools(page: &Page, icons: &Icons) {
-    let g = page.group("");
+fn tools(g: &widgets::Group, icons: &Icons) {
     match PLATFORM {
         Platform::Omarchy => {
             g.add(&default_row(
@@ -286,7 +305,67 @@ fn tools(page: &Page, icons: &Icons) {
     }
 }
 
-const AGENT_DESC: &str = "Super + Shift + Ctrl + A";
+/// NyxOS's common apps, in the mockup's order, each with its kind's tooltip.
+fn common(g: &widgets::Group, icons: &Icons) {
+    let kind = |title: &str, name: &str, icon: &str, tip: &str, words: &str| {
+        let Some(c) = category(title) else { return };
+        if let Some(r) = mime_row_as(c, name, icons, icon, "") {
+            r.set_tooltip_text(Some(tip));
+            widgets::keywords(words);
+            g.add(&r);
+        }
+    };
+    match mime_row(&WEB_BROWSER, icons, "web-browser-symbolic", "") {
+        Some(r) => {
+            r.set_tooltip_text(Some("Opens links from every app"));
+            g.add(&r);
+        }
+        None => g.add(&widgets::icon_row("web-browser-symbolic", WEB_BROWSER.title, "None installed", None)),
+    }
+    widgets::keywords(WEB_BROWSER.keywords);
+    kind("Email", "Mail", "mail-unread-symbolic", "Opens mailto: links", "email mail mailto");
+    kind("Calendar", "Calendar", "x-office-calendar-symbolic", "Opens calendar invites", "calendar ics invite");
+    let (options, current) = defaults::terminals();
+    if !options.is_empty() {
+        let names = options.clone();
+        let faces: Vec<_> = options.iter().map(|(id, _)| icons.find(id)).collect();
+        let r = app_row("utilities-terminal-symbolic", "Terminal", "", options, &current, &faces, move |id| {
+            let name = names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default();
+            match defaults::set_terminal(&id) {
+                Ok(()) => window::toast(&format!("Terminal set to {name}")),
+                Err(e) => window::toast(&format!("Couldn't set the terminal: {e}")),
+            }
+        });
+        r.set_tooltip_text(Some(TERMINAL_DESC));
+        g.add(&r);
+        widgets::keywords("terminal console super enter");
+    }
+    kind("File manager", "Files", "system-file-manager-symbolic", "Opens folders from every app", "folders files browse file manager");
+    let (options, current) = defaults::editors();
+    if !options.is_empty() {
+        let names = options.clone();
+        let faces: Vec<_> = options.iter().map(|(id, _)| icons.find(id)).collect();
+        let r = app_row("accessories-text-editor-symbolic", "Text editor", "", options, &current, &faces, move |id| {
+            let name = names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default();
+            match defaults::set_editor(&id) {
+                Ok(()) => window::toast(&format!("Text editor set to {name}; new terminals use it")),
+                Err(e) => window::toast(&format!("Couldn't set the editor: {e}")),
+            }
+        });
+        r.set_tooltip_text(Some(EDITOR_DESC));
+        g.add(&r);
+        widgets::keywords("editor text config open");
+    }
+    kind("Music player", "Music", "audio-x-generic-symbolic", "Opens songs", "music audio mp3 player");
+    kind("Image viewer", "Images", "image-x-generic-symbolic", "Opens pictures", "images photos pictures viewer");
+    kind("Video player", "Video", "video-x-generic-symbolic", "Opens videos", "video movies player");
+    kind("PDFs", "PDF", "application-pdf-symbolic", "Opens PDFs", "pdf document viewer");
+    if let Some(r) = nyxos_agent_row(icons) {
+        g.add(&r);
+    }
+}
+
+const AGENT_DESC: &str = "Super+Shift+Ctrl+A";
 
 /// The coding agents Omarchy's launcher knows: (id, label, command).
 const OMARCHY_AGENTS: &[(&str, &str, &str)] = &[
@@ -318,7 +397,8 @@ fn agent_row(
     let current = if current.is_empty() { "none" } else { current };
     let names = options.clone();
     let faces: Vec<_> = options.iter().map(|(id, _)| icons.find(id)).collect();
-    let r = app_row("applications-engineering-symbolic", "Coding agent", AGENT_DESC, options, current, &faces, move |id| {
+    let title = if PLATFORM == Platform::NyxOS { "Default agent" } else { "Coding agent" };
+    let r = app_row("applications-engineering-symbolic", title, AGENT_DESC, options, current, &faces, move |id| {
         let name = names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default();
         match set(&id) {
             Ok(()) if id == "none" => window::toast("No default coding agent"),
@@ -398,8 +478,16 @@ const KINDS: &[(&str, &str, &str, &str)] = &[
 pub fn build(page: &Page) {
     let icons = Icons::load();
     preview(page, &icons);
-    everyday(page, &icons);
-    tools(page, &icons);
+    let g = page.group("Common apps");
+    match PLATFORM {
+        Platform::Omarchy => {
+            everyday(&g, &icons);
+            tools(&g, &icons);
+        }
+        // The mockup's one list: the browser, mail and calendar, the tools, then what
+        // opens music, pictures, video and PDFs, and the coding agent last.
+        Platform::NyxOS => common(&g, &icons),
+    }
 
     let g = page.group("");
     let all: Vec<&'static Category> = CATEGORIES
@@ -410,11 +498,11 @@ pub fn build(page: &Page) {
     let words: Vec<&str> = all.iter().map(|c| c.keywords).collect();
     let (r, _) = widgets::nav_row(
         Some("text-x-generic-symbolic"),
-        "Each kind of file",
-        "Images, music, PDFs, documents and more",
+        "By file type",
+        "Every kind of file and link",
         &all.len().to_string(),
         || {
-            widgets::subpage("Each kind of file", 600, |p| {
+            widgets::subpage("By file type", 600, |p| {
                 let icons = Icons::load();
                 let g = p.group("Files and links");
                 g.note("Which app opens each kind of file or link, from the apps you have installed.");
@@ -661,13 +749,18 @@ fn browser_group(page: &Page) {
 
 /// A row choosing the app for a kind of file, with app icons; `desc` replaces the kind's own.
 fn mime_row(c: &'static Category, icons: &Icons, icon: &str, desc: &str) -> Option<gtk::Box> {
+    mime_row_as(c, c.title, icons, icon, desc)
+}
+
+/// A kind's row under another name (the mockup's "Mail" for Email, and so on).
+fn mime_row_as(c: &'static Category, title: &str, icons: &Icons, icon: &str, desc: &str) -> Option<gtk::Box> {
     let (options, current) = defaults::options(c);
     if options.is_empty() {
         return None;
     }
     let names = options.clone();
     let faces: Vec<_> = options.iter().map(|(id, _)| icons.find(id)).collect();
-    Some(app_row(icon, c.title, desc, options, &current, &faces, move |id| {
+    Some(app_row(icon, title, desc, options, &current, &faces, move |id| {
         let name = names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or(id.clone());
         match defaults::set(c, &id) {
             Ok(()) => window::toast(&format!("{} set to {name}", c.title)),
