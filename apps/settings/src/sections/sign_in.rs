@@ -423,6 +423,7 @@ pub fn build(page: &Page) {
     );
     widgets::keywords("undo restore rollback pam recovery");
     more.add(&r);
+    page.plain_group("").add(&crate::kit::cross_links(&[("Lid & sleep", "power"), ("Lock Screen timing", "idle")]));
 
     cmd::run_async(&[CTL, "status", "--json"], move |result| {
         widgets::begin_section(ID);
@@ -495,17 +496,24 @@ fn auth_cards(h: &gtk::Box) {
     grid.set_column_homogeneous(true);
     grid.set_column_spacing(8);
     grid.set_row_spacing(8);
-    let ways = ["Face", "Fingerprint", "Security keys", "Password"];
+    // The mockup's order: Password, Fingerprint, Face, Security key.
+    let ways = ["Password", "Fingerprint", "Face", "Security keys"];
     let mut rest = Vec::new();
-    let mut n = 0;
+    let mut cards: Vec<(usize, gtk::Box)> = Vec::new();
     let mut c = h.first_child();
     while let Some(row) = c {
         c = row.next_sibling();
         let title = row_title(&row);
-        let Some(r) = row.clone().downcast::<gtk::Box>().ok().filter(|_| ways.iter().any(|w| title.as_deref() == Some(*w))) else {
+        let Some(at) = ways.iter().position(|w| title.as_deref() == Some(*w)) else {
             rest.push(row);
             continue;
         };
+        let Some(r) = row.clone().downcast::<gtk::Box>().ok() else { continue };
+        cards.push((at, r));
+    }
+    cards.sort_by_key(|(at, _)| *at);
+    for (n, (_, r)) in cards.into_iter().enumerate() {
+        let n = n as i32;
         h.remove(&r);
         r.set_orientation(gtk::Orientation::Vertical);
         r.set_spacing(8);
@@ -527,7 +535,6 @@ fn auth_cards(h: &gtk::Box) {
             }
         }
         grid.attach(&r, n % 2, n / 2, 1, 1);
-        n += 1;
     }
     for row in &rest {
         h.remove(row);

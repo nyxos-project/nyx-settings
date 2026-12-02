@@ -290,6 +290,7 @@ pub fn build(page: &Page) {
         widgets::keywords("gpu nvidia hybrid integrated dedicated supergfx asus battery graphics mode");
         g.add(&r);
     }
+    page.plain_group("").add(&crate::kit::cross_links(&[("Lock Screen", "idle"), ("Closed-lid display", "displays")]));
 }
 
 fn action_label(v: &str) -> String {
