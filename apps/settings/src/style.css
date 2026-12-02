@@ -1072,13 +1072,14 @@ levelbar.part-usage trough {
   margin-bottom: 10px;
 }
 
-.preview-label {
+/* The preview's name, small over the stage, and a quieter line under it. */
+.preview-top .preview-title {
   color: @theme_dim_text;
   font-size: 0.889em;
   font-weight: 600;
 }
 
-.preview-note {
+.preview-top .preview-line {
   color: @theme_text_tertiary;
   font-size: 0.815em;
 }

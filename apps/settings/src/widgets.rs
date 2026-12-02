@@ -380,25 +380,24 @@ pub struct Preview {
 }
 
 impl Preview {
-    /// The preview's name over its stage, a short note at the right (how fresh it is,
-    /// what it follows) and buttons after it.
+    /// The preview's name over its stage with a short line under it (how fresh it is,
+    /// what it follows), and buttons at the right. Pages that change the name later find
+    /// it as the first label in the head's first child.
     pub fn head(&self, title: &str, line: &str, end: &[&gtk::Widget]) -> gtk::Box {
         let head = &self.top;
         while let Some(c) = head.first_child() {
             head.remove(&c);
         }
-        let name = label(title, "preview-label");
-        name.set_hexpand(true);
-        head.append(&name);
+        let text = vbox(2);
+        text.set_hexpand(true);
+        text.set_valign(gtk::Align::Center);
+        text.append(&label(title, "preview-title"));
         if !line.is_empty() {
-            let l = label(line, "preview-note");
-            l.set_ellipsize(pango::EllipsizeMode::End);
-            l.set_max_width_chars(1);
-            l.set_hexpand(true);
-            l.set_xalign(1.0);
-            l.set_tooltip_text(Some(line));
-            head.append(&l);
+            let l = label(line, "preview-line");
+            l.set_wrap(true);
+            text.append(&l);
         }
+        head.append(&text);
         for w in end {
             w.set_valign(gtk::Align::Center);
             head.append(*w);

@@ -633,3 +633,55 @@ levelbar.kit-bar > trough > block.empty {
   margin-top: 4px;
   border-spacing: 8px;
 }
+
+/* ---------- The list under the search field ---------- */
+
+popover.search-pop > contents {
+  padding: 10px;
+  border-radius: 12px;
+  background: mix(@theme_bg, @theme_card, 0.6);
+  box-shadow: 0 24px 60px alpha(black, 0.55), inset 0 0 0 1px alpha(white, 0.08);
+}
+
+.search-pop-head {
+  padding: 4px 8px 8px;
+  font-size: 0.815em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: @theme_text_tertiary;
+}
+
+popover.search-pop button.search-hit-row {
+  min-height: 0;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+
+popover.search-pop button.search-hit-row:hover {
+  background: mix(@theme_bg, @theme_accent, 0.08);
+}
+
+.search-hit-title {
+  font-weight: 600;
+  color: @theme_text;
+}
+
+.search-hit-where {
+  font-weight: 400;
+  font-size: 0.889em;
+  color: @theme_text_tertiary;
+}
+
+.search-pop-foot {
+  padding: 8px 8px 2px;
+  font-size: 0.815em;
+  color: @theme_text_tertiary;
+}
+
+.search-pop-empty {
+  padding: 16px;
+  color: @theme_text_tertiary;
+}

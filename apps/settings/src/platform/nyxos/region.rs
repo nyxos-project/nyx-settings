@@ -679,8 +679,6 @@ pub fn region(page: &Page) {
     let pv = page.split();
     let clock = widgets::label("", "nxr-clock");
     let head = pv.head("", "", &[clock.upcast_ref()]);
-    pv.pane.remove(&head);
-    pv.add(&nyxos::shrinkable(&head));
     let text = head.first_child().and_downcast::<gtk::Box>();
     let title = text.as_ref().and_then(|t| t.first_child()).and_downcast::<gtk::Label>().unwrap_or_else(|| gtk::Label::new(None));
     let line = widgets::label("", "preview-line");

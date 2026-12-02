@@ -401,7 +401,12 @@ fn build(app: &gtk::Application) {
     arrows.set_propagation_phase(gtk::PropagationPhase::Capture);
     search.add_controller(arrows);
     search.set_tooltip_text(Some("Up and Down go through the results; Enter goes to the one shown"));
-    search.connect_activate(|_| focus_first_hit());
+    search.connect_activate(|_| {
+        focus_first_hit();
+        hide_results();
+    });
+    search.connect_stop_search(|_| hide_results());
+    results_popover(&search);
 
     // Narrow windows (a tiled half-screen) get an icon-only sidebar.
     window.connect_default_width_notify(apply_width);
@@ -1465,6 +1470,7 @@ fn search_for(query: &str, fresh: bool) {
         navigate(first);
         NO_HISTORY.with(|n| n.set(false));
     }
+    show_results(query, &title_hits);
     if let Some(at) = kept.and_then(|row| HITS.with(|h| h.borrow().iter().position(|(_, r)| *r == row))) {
         HIT_AT.with(|h| h.set(at));
         HITS.with(|h| h.borrow()[at].1.add_css_class("search-hit"));
@@ -1481,6 +1487,135 @@ fn search_for(query: &str, fresh: bool) {
 thread_local! {
     /// Each page's number of results while searching; `None` when not.
     static COUNTS: RefCell<Option<HashMap<&'static str, usize>>> = const { RefCell::new(None) };
+}
+
+thread_local! {
+    /// Under the search field: what the search finds, each going straight to its setting.
+    static RESULTS: RefCell<Option<(gtk::Popover, gtk::Box)>> = const { RefCell::new(None) };
+}
+
+/// At most this many results in the list under the search field.
+const MAX_RESULTS: usize = 8;
+
+fn results_popover(search: &gtk::SearchEntry) {
+    let pop = gtk::Popover::new();
+    pop.add_css_class("search-pop");
+    pop.set_has_arrow(false);
+    pop.set_autohide(false);
+    pop.set_can_focus(false);
+    pop.set_position(gtk::PositionType::Bottom);
+    pop.set_parent(search);
+    let col = widgets::vbox(2);
+    col.set_size_request(440, -1);
+    let head = widgets::label("SEARCH", "search-pop-head");
+    col.append(&head);
+    let list = widgets::vbox(2);
+    col.append(&list);
+    let foot = widgets::label("Results open the setting, not only its category.", "search-pop-foot");
+    foot.set_wrap(true);
+    col.append(&foot);
+    pop.set_child(Some(&col));
+    // Clicking away from the field (anywhere but a result) puts the list away.
+    let focus = gtk::EventControllerFocus::new();
+    let p = pop.clone();
+    focus.connect_leave(move |_| {
+        let p = p.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || p.popdown());
+    });
+    search.add_controller(focus);
+    RESULTS.with(|r| *r.borrow_mut() = Some((pop, list)));
+}
+
+fn hide_results() {
+    RESULTS.with(|r| {
+        if let Some((pop, _)) = r.borrow().as_ref() {
+            pop.popdown();
+        }
+    });
+}
+
+/// A row's name: the title it was made with.
+fn row_title(row: &gtk::Widget) -> Option<String> {
+    fn find(w: &gtk::Widget) -> Option<String> {
+        if let Some(l) = w.downcast_ref::<gtk::Label>()
+            && (l.has_css_class("settings-option-title") || l.has_css_class("device-name") || l.has_css_class("choice-name"))
+            && !l.text().is_empty()
+        {
+            return Some(l.text().to_string());
+        }
+        std::iter::successors(w.first_child(), |c| c.next_sibling()).find_map(|c| find(&c))
+    }
+    find(row)
+}
+
+/// Where a page is, as the results say it: "Network → Wi-Fi", "Power".
+fn place_of(u: &Ui, id: &str) -> String {
+    let Some(s) = u.sections.iter().find(|s| s.id == id) else { return String::new() };
+    let tab = crate::platform::parent_tab(id).and_then(|p| u.sections.iter().find(|t| t.id == p)).unwrap_or(s);
+    let group = if s.group.is_empty() { "Home" } else { s.group };
+    if tab.title == group { group.to_string() } else { format!("{group} → {}", tab.title) }
+}
+
+/// Fill the list under the search field: pages whose name matches, then settings.
+fn show_results(query: &str, pages: &[&'static str]) {
+    let Some(ui) = ui() else { return };
+    RESULTS.with(|r| {
+        let r = r.borrow();
+        let Some((pop, list)) = r.as_ref() else { return };
+        while let Some(c) = list.first_child() {
+            list.remove(&c);
+        }
+        if crate::search::terms(query).is_empty() {
+            pop.popdown();
+            return;
+        }
+        let u = ui.borrow();
+        let mut n = 0;
+        let add = |title: &str, place: &str, go: Box<dyn Fn()>| {
+            let b = gtk::Button::new();
+            b.add_css_class("search-hit-row");
+            b.set_focus_on_click(false);
+            let col = widgets::vbox(2);
+            let t = widgets::label(title, "search-hit-title");
+            t.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            col.append(&t);
+            col.append(&widgets::label(place, "search-hit-where"));
+            b.set_child(Some(&col));
+            b.connect_clicked(move |_| {
+                go();
+                hide_results();
+            });
+            list.append(&b);
+        };
+        for id in pages.iter().take(3) {
+            let Some(s) = u.sections.iter().find(|s| s.id == *id) else { continue };
+            let id = s.id;
+            add(s.title, &place_of(&u, id), Box::new(move || navigate(id)));
+            n += 1;
+        }
+        let hits = HITS.with(|h| h.borrow().clone());
+        let mut seen = std::collections::HashSet::new();
+        for (i, (section, row)) in hits.iter().enumerate() {
+            if n >= MAX_RESULTS {
+                break;
+            }
+            let Some(title) = row_title(row) else { continue };
+            if !seen.insert((section.to_string(), title.clone())) {
+                continue;
+            }
+            add(&title, &place_of(&u, section), Box::new(move || show_hit(i)));
+            n += 1;
+        }
+        if n == 0 {
+            let none = widgets::label("No settings match", "search-pop-empty");
+            none.set_xalign(0.5);
+            list.append(&none);
+        }
+        // Only under a field that's on screen (a snapshot searches before it is).
+        if pop.parent().is_some_and(|p| p.is_mapped()) {
+            pop.popup();
+        }
+    });
 }
 
 /// Mark result `at`, going to its page and scrolling to it.
@@ -1822,8 +1957,11 @@ fn snapshot_and_quit(app: &gtk::Application, out: std::path::PathBuf) {
     let app = app.clone();
     // SETTINGS_SNAPSHOT_SEARCH=words shows what a search for them finds.
     if let Ok(q) = std::env::var("SETTINGS_SNAPSHOT_SEARCH") {
-        filter(&q);
-        apply_compact(false);
+        // Once the window is up, so the results' list has a field to open under.
+        glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+            filter(&q);
+            apply_compact(false);
+        });
     }
     let wait: u64 = std::env::var("SETTINGS_SNAPSHOT_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(1800);
     // SETTINGS_SNAPSHOT_SCROLL=end scrolls every scroller on the page to its end first, so
@@ -1851,6 +1989,17 @@ fn snapshot_and_quit(app: &gtk::Application, out: std::path::PathBuf) {
         } else {
             window.child()
         };
+        // A search's results are a popover of their own: beside the window, in OUT-results.png.
+        if let Some(list) = RESULTS.with(|r| r.borrow().as_ref().filter(|(p, _)| p.is_visible()).and_then(|(p, _)| p.child())) {
+            let (w, h) = (list.width(), list.height());
+            let paintable = gtk::WidgetPaintable::new(Some(&list));
+            let snapshot = gtk::Snapshot::new();
+            snapshot.append_color(&gdk::RGBA::new(0.09, 0.09, 0.12, 1.0), &gtk::graphene::Rect::new(0.0, 0.0, w as f32, h as f32));
+            paintable.snapshot(&snapshot, w as f64, h as f64);
+            if let (Some(node), Some(renderer)) = (snapshot.to_node(), window.renderer()) {
+                let _ = renderer.render_texture(node, None).save_to_png(out.with_extension("results.png"));
+            }
+        }
         if let Some(child) = target {
             let paintable = gtk::WidgetPaintable::new(Some(&child));
             let (w, h) = (child.width(), child.height());
