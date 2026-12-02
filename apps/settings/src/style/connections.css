@@ -8,61 +8,36 @@
   background: @theme_card;
 }
 
-.cn-hm-me {
-  padding: 12px 12px 12px 14px;
+/* The computer's facts under its card: three to a line. */
+.kit-facts {
+  margin: 14px 2px 0;
 }
 
-.cn-hm-me .home-host {
-  font-size: 1.231em;
-}
-
-window.settings-window .cn-hm-me button.home-badge {
-  min-width: 0;
-  padding: 4px 12px;
-  border-radius: var(--nyx-radius-small);
-}
-
-.cn-hm-me .home-badge-count {
-  font-size: 1.15em;
-}
-
-.cn-hm-me .home-badge-caption {
-  font-size: 0.769em;
-}
-
-.cn-hm-facts {
-  margin: 12px 4px 0;
-}
-
-.cn-hm-facts .home-fact-title {
-  font-size: 0.846em;
-}
-
-.cn-hm-facts .home-fact {
-  font-size: 0.923em;
-}
-
-.cn-hm-gauges {
-  padding: 14px 8px 12px;
-}
-
+/* The gauges: each its own small card, a ring over its name and reading. */
 .cn-hm-gauge {
-  padding: 4px 2px;
-  border-radius: var(--nyx-radius-small);
+  padding: 12px 6px;
+  border-radius: var(--nyx-radius-card);
+  background: @theme_card;
 }
 
 .cn-hm-gauge.clickable:hover {
-  background: alpha(@theme_text, 0.04);
+  background: mix(@theme_card, @theme_text, 0.03);
 }
 
 .cn-hm-gauge-value {
-  font-size: 0.923em;
+  font-size: 0.889em;
   font-weight: 600;
   font-feature-settings: "tnum";
 }
 
+.cn-hm-gauge .stat-label {
+  font-size: 0.889em;
+  color: @theme_dim_text;
+}
+
 .cn-hm-gauge .stat-detail {
-  font-size: 0.846em;
+  font-size: 0.815em;
+  color: @theme_text_tertiary;
 }
 
 .cn-hm-chart {

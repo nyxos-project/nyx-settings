@@ -70,6 +70,13 @@ fn swatch_colors(p: &Palette) -> String {
 const ICONS: &[(&str, &str)] = &[
     ("settings-shortcuts-symbolic", include_str!("../data/icons/settings-shortcuts-symbolic.svg")),
     ("settings-sparkle-symbolic", include_str!("../data/icons/settings-sparkle-symbolic.svg")),
+    // The mockup's power profiles and graphics modes.
+    ("settings-quiet-symbolic", include_str!("../data/icons/settings-quiet-symbolic.svg")),
+    ("settings-balanced-symbolic", include_str!("../data/icons/settings-balanced-symbolic.svg")),
+    ("settings-fast-symbolic", include_str!("../data/icons/settings-fast-symbolic.svg")),
+    ("settings-gpu-hybrid-symbolic", include_str!("../data/icons/settings-gpu-hybrid-symbolic.svg")),
+    ("settings-gpu-integrated-symbolic", include_str!("../data/icons/settings-gpu-integrated-symbolic.svg")),
+    ("settings-gpu-discrete-symbolic", include_str!("../data/icons/settings-gpu-discrete-symbolic.svg")),
     // Adwaita has none; the Laptop extension uses it.
     ("computer-laptop-symbolic", include_str!("../data/icons/computer-laptop-symbolic.svg")),
 ];

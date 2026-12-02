@@ -116,6 +116,11 @@ thread_local! {
     static CURRENT_COLOUR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
+/// The section colour of the page being built (`section-<key>`'s key), or "".
+pub fn current_colour() -> String {
+    CURRENT_COLOUR.with(|c| c.borrow().clone())
+}
+
 /// The section colour the rows built from now on take (`connections`, `hardware`…).
 pub fn set_section_colour(key: &str) {
     CURRENT_COLOUR.with(|c| *c.borrow_mut() = key.to_string());
@@ -741,6 +746,9 @@ pub fn tile(icon: &str) -> gtk::Box {
     i.set_halign(gtk::Align::Center);
     i.set_valign(gtk::Align::Center);
     t.append(&i);
+    // The mockup's rows lead with their words: a row's tile stays out of sight (pages
+    // still make them, and may show one where a tile is the point).
+    t.set_visible(false);
     t
 }
 

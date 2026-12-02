@@ -37,8 +37,9 @@ window.settings-window .settings-card .settings-option.card-row {
   padding: 11px 14px;
 }
 
+window.settings-window .settings-option.with-tile,
 window.settings-window .settings-card .settings-option.card-row.with-tile {
-  padding-left: 10px;
+  padding-left: 14px;
 }
 
 /* Rows in a card are split by a full-width hairline. */
@@ -361,6 +362,7 @@ window.settings-window button.choice-card.on {
 }
 
 .choice-card .choice-about {
+  font-weight: 400;
   font-size: 0.846em;
   color: @theme_text_tertiary;
 }
@@ -590,16 +592,26 @@ window.settings-window .device-card.on {
 }
 
 /* A thin bar of how full something is. */
-.kit-bar {
+levelbar.kit-bar > trough {
   min-height: 8px;
+  padding: 0;
+  border: none;
   border-radius: 999px;
   background: alpha(@theme_text, 0.08);
 }
 
-.kit-bar > .kit-bar-fill {
+levelbar.kit-bar > trough > block {
   min-height: 8px;
+  border: none;
   border-radius: 999px;
+}
+
+levelbar.kit-bar > trough > block.filled {
   background: @theme_accent;
+}
+
+levelbar.kit-bar > trough > block.empty {
+  background: transparent;
 }
 
 .chart-card {
