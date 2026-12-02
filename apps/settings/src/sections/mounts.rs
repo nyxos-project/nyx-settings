@@ -824,28 +824,42 @@ pub fn build(page: &Page) {
     show(&ui, None);
 }
 
+/// The ways to add a mount: (icon, the mockup's name, its line, what it is, its dialog).
+const KINDS: [(&str, &str, &str, &str, fn()); 4] = [
+    ("drive-harddisk-symbolic", "Local disk", "Partition or whole drive", "A partition, mounted at a folder every time", || startup_dialog(None)),
+    ("folder-remote-symbolic", "NAS / Windows share", "SMB / CIFS", "Shared folders from a NAS or a Windows PC", smb_dialog),
+    ("network-workgroup-symbolic", "NFS share", "", "Shared folders from a Linux server or NAS", nfs_dialog),
+    ("utilities-terminal-symbolic", "SSH folder", "", "A folder on another computer you can sign in to", ssh_dialog),
+];
+
+/// The mockup's list: each mount with where it's from and how it stands, an Edit that
+/// shows it on the right, and Add a mount last.
 fn list(page: &Page, ui: &Rc<Ui>) {
     let g = page.group("Your mounts");
-    if ui.items.is_empty() {
-        g.add(&widgets::icon_row(
-            "folder-remote-symbolic",
-            "None yet",
-            "Mounts you add show here, with whether they're mounted now.",
-            None,
-        ));
-        return;
-    }
     for item in &ui.items {
         let m = &item.m;
-        let r = widgets::icon_row(
-            kind_icon(&m.kind),
+        let state = match status(&m.dir, &ui.now) {
+            State::Mounted => "Mounted",
+            State::Waiting => "When opened",
+            State::Not => "Not mounted",
+        };
+        let edit = gtk::Button::with_label("Edit");
+        let (ui2, dir) = (ui.clone(), m.dir.clone());
+        edit.connect_clicked(move |_| {
+            PICKED.with(|p| *p.borrow_mut() = Some(dir.clone()));
+            show(&ui2, None);
+        });
+        let r = widgets::row(
             &glib::markup_escape_text(&name_of(m)),
-            &glib::markup_escape_text(&format!("In {}", short_dir(&m.dir))),
-            Some(state_chip(status(&m.dir, &ui.now)).upcast_ref()),
+            &glib::markup_escape_text(&format!(
+                "{} · {state}",
+                if m.source.starts_with('/') { format!("In {}", short_dir(&m.dir)) } else { m.source.clone() }
+            )),
+            Some(edit.upcast_ref()),
         );
+        r.set_tooltip_text(Some(&format!("In {}", short_dir(&m.dir))));
         r.add_css_class("cn-click");
         r.set_cursor_from_name(Some("pointer"));
-        r.set_focusable(true);
         let (ui2, dir) = (ui.clone(), m.dir.clone());
         let click = gtk::GestureClick::new();
         click.connect_released(move |_, _, _, _| {
@@ -856,36 +870,39 @@ fn list(page: &Page, ui: &Rc<Ui>) {
         ui.rows.borrow_mut().push((m.dir.clone(), r.clone()));
         g.add(&r);
     }
+    // A plain button (so it gets the + glyph) that opens the kinds.
+    let add = gtk::Button::with_label("Add");
+    add.add_css_class("accent");
+    add.set_tooltip_text(Some(crate::platform::mounts_note()));
+    let menu = widgets::vbox(2);
+    let popover = gtk::Popover::new();
+    for (_, name, _, _, open) in KINDS {
+        let b = gtk::Button::with_label(name);
+        b.add_css_class("flat");
+        let pop = popover.clone();
+        b.connect_clicked(move |_| {
+            pop.popdown();
+            open();
+        });
+        menu.append(&b);
+    }
+    popover.set_child(Some(&menu));
+    popover.set_parent(&add);
+    let pop = popover.clone();
+    add.connect_clicked(move |_| pop.popup());
+    add.connect_destroy(move |_| popover.unparent());
+    let desc = if ui.items.is_empty() { "None yet" } else { "" };
+    g.add(&widgets::row("Add a mount", desc, Some(add.upcast_ref())));
+    widgets::keywords("add mount new share drive");
 }
 
 fn add_kinds(page: &Page) {
-    let g = page.plain_group("Add a mount");
-    g.note(crate::platform::mounts_note());
-    let grid = gtk::Grid::new();
-    grid.set_column_spacing(8);
-    grid.set_row_spacing(8);
-    grid.set_column_homogeneous(true);
-    let kinds: [(&str, &str, &str, fn()); 4] = [
-        ("drive-harddisk-symbolic", "Drive at startup", "A partition, mounted at a folder every time", || startup_dialog(None)),
-        ("folder-remote-symbolic", "Windows or NAS share", "SMB: shared folders from a NAS or a Windows PC", smb_dialog),
-        ("network-workgroup-symbolic", "NFS share", "Shared folders from a Linux server or NAS", nfs_dialog),
-        ("utilities-terminal-symbolic", "Folder over SSH", "A folder on another computer you can sign in to", ssh_dialog),
-    ];
-    for (i, (icon, title, tip, open)) in kinds.into_iter().enumerate() {
-        let b = gtk::Button::new();
-        b.add_css_class("cn-mt-kind");
-        b.set_tooltip_text(Some(tip));
-        let c = widgets::hbox(10);
-        c.append(&widgets::tile(icon));
-        let t = widgets::label(title, "cn-strong");
-        t.set_wrap(true);
-        t.set_xalign(0.0);
-        c.append(&t);
-        b.set_child(Some(&c));
-        b.connect_clicked(move |_| open());
-        grid.attach(&b, (i % 2) as i32, (i / 2) as i32, 1, 1);
+    let g = page.group("Kinds");
+    for (_, name, line, tip, open) in KINDS {
+        let (r, _) = widgets::nav_row(None, name, line, "", open);
+        r.set_tooltip_text(Some(tip));
+        g.add(&r);
     }
-    g.add(&grid);
 }
 
 fn system_own(page: &Page) {
@@ -899,7 +916,7 @@ fn system_own(page: &Page) {
     let (r, _) = widgets::nav_row(
         Some("system-lock-screen-symbolic"),
         "The system's own",
-        "Where Linux itself is mounted; Settings leaves these alone",
+        "Root, boot, and other fstab lines",
         &n,
         move || {
             let system = system.clone();
