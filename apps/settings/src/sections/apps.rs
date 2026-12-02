@@ -118,7 +118,12 @@ fn app_row(
             pick(id.clone());
         }
     });
-    widgets::icon_row(icon, title, desc, Some(dd.upcast_ref()))
+    let r = widgets::icon_row(icon, title, desc, Some(dd.upcast_ref()));
+    // The mockup's default-app rows lead with their tile.
+    if let Some(tile) = r.first_child().filter(|t| t.has_css_class("row-tile")) {
+        tile.set_visible(true);
+    }
+    r
 }
 
 /// A choice set by one of Omarchy's `omarchy-default-*` commands.
@@ -156,7 +161,7 @@ fn category(title: &str) -> Option<&'static Category> {
 
 /// The browser, email and files apps.
 fn everyday(page: &Page, icons: &Icons) {
-    let g = page.group("Everyday");
+    let g = page.group("Common apps");
     match PLATFORM {
         Platform::Omarchy => g.add(&default_row(
             icons,
@@ -200,7 +205,7 @@ fn everyday(page: &Page, icons: &Icons) {
 
 /// The terminal, the editor and the coding agent.
 fn tools(page: &Page, icons: &Icons) {
-    let g = page.group("Tools");
+    let g = page.group("");
     match PLATFORM {
         Platform::Omarchy => {
             g.add(&default_row(

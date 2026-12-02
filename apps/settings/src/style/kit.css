@@ -42,6 +42,11 @@ window.settings-window .settings-card .settings-option.card-row.with-tile {
   padding-left: 14px;
 }
 
+/* A row whose tile shows (the default apps) starts closer to the edge, as the mockup's. */
+window.settings-window .settings-card .settings-option.card-row.with-tile > .row-tile:not(:backdrop) {
+  margin-left: -4px;
+}
+
 /* Rows in a card are split by a full-width hairline. */
 window.settings-window .settings-card > .card-row + .card-row:not(.first-shown),
 window.settings-window .settings-card > * + .card-row:not(.first-shown) {
