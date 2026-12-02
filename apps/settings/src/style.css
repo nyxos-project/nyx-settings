@@ -89,7 +89,7 @@ window.settings-window .settings-navigation:not(.compact) {
 /* GTK's min-height is the content's: 48 px with the padding, as the mockup's. */
 window.settings-window .settings-navigation button.nav-item.nav-category {
   min-height: 36px;
-  padding: 6px 8px;
+  padding: 6px 6px;
   margin: 0 0 2px;
   border-radius: 10px;
   transition: background 120ms ease-out, box-shadow 80ms ease-out;
@@ -160,6 +160,10 @@ window.settings-window .settings-navigation button.nav-item .category-tile > ima
 
 .nav-category.active .category-name {
   font-weight: 600;
+}
+
+window.settings-window .settings-navigation button.nav-item.nav-category > box {
+  border-spacing: 10px;
 }
 
 .category-pages {

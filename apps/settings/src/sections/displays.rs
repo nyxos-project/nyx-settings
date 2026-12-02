@@ -337,6 +337,9 @@ pub fn build(page: &Page) {
         chooser.cards.borrow_mut().push((text(m, "name").to_string(), cards));
     }
     more(page, &monitors, &live);
+    let foot = page.plain_group("");
+    foot.add(&crate::kit::group_note("Changes ask “Keep these settings?” and go back after 15 seconds."));
+    foot.add(&crate::kit::cross_links(&[("Lid & sleep", "power"), ("Lock Screen", "idle"), ("Night Light", "nightlight")]));
     chooser.choose(&chosen);
 
     if let Some(sub) = reopen {
@@ -599,7 +602,7 @@ fn picker(page: &Page, monitors: &[Value], live: &[LiveMonitor], chooser: &Rc<Ch
         *chooser.list.borrow_mut() = Some((dd, names));
         return;
     }
-    let g = page.plain_group("Display");
+    let g = page.plain_group("");
     let flow = gtk::FlowBox::new();
     flow.set_selection_mode(gtk::SelectionMode::None);
     flow.set_homogeneous(true);
@@ -660,8 +663,9 @@ fn display_cards(page: &Page, m: &Value, monitors: &[Value], live: &[LiveMonitor
     let off = disabled(m);
     let mut out: Vec<gtk::Widget> = Vec::new();
 
-    // The picture: resolution, refresh rate and rotation.
-    let g = page.group("");
+    // The screen's own group, named for it: on or off, resolution, refresh rate,
+    // rotation and scale.
+    let g = page.group(&title(m, live));
     out.push(g.wrapper.clone().upcast());
     if this.as_ref().is_some_and(|t| devices::ambiguous(t, live)) {
         g.note("Another connected display looks just the same (neither reports a serial number), so this one's settings are kept for this port.");
@@ -788,9 +792,6 @@ fn display_cards(page: &Page, m: &Value, monitors: &[Value], live: &[LiveMonitor
     widgets::keywords("rotate portrait transform");
     g.add(&r);
 
-    // Size and light.
-    let g = page.group("Size and light");
-    out.push(g.wrapper.clone().upcast());
     let scale = m.get("scale").and_then(|v| v.as_f64()).unwrap_or(1.0);
     let mut scale_opts: Vec<(String, String)> = SCALES.iter().map(|s| (format!("{s}"), scale_label(*s))).collect();
     let current_scale = SCALES.iter().find(|s| (*s - scale).abs() < 0.01).map(|s| format!("{s}")).unwrap_or_else(|| {
@@ -807,10 +808,15 @@ fn display_cards(page: &Page, m: &Value, monitors: &[Value], live: &[LiveMonitor
     widgets::keywords("hidpi zoom size bigger text sharp");
     g.add(&r);
 
+    // Shell Core's own switch for this screen: the bar, dock and widgets on it.
+    shell_switch(&g, this.as_ref());
+
     // The platform's brightness is the focused screen's.
     if let Some(b) = brightness.filter(|_| m.get("focused").and_then(|f| f.as_bool()).unwrap_or(false)) {
+        let g = page.group("Brightness");
+        out.push(g.wrapper.clone().upcast());
         let n = name.clone();
-        let (r, slider) = widgets::slider_row("Brightness", "", (1.0, 100.0, 1.0), b, 0, "%", move |v| {
+        let (r, slider) = widgets::slider_row("Display", "", (1.0, 100.0, 1.0), b, 0, "%", move |v| {
             // Omarchy's script reaches external screens too (DDC); elsewhere the backlight.
             if crate::capability::program("omarchy-brightness-display") {
                 cmd::spawn(&["omarchy-brightness-display", "--no-osd", "--monitor", &n, &format!("{}%", v.round() as i64)]);
@@ -819,31 +825,10 @@ fn display_cards(page: &Page, m: &Value, monitors: &[Value], live: &[LiveMonitor
             }
         });
         slider.scale.set_width_request(130);
-        r.prepend(&widgets::tile("display-brightness-symbolic"));
-        r.add_css_class("with-tile");
         widgets::keywords("brightness backlight dim bright");
         g.add(&r);
     }
 
-    // Shell Core's own switch for this screen: the bar, dock and widgets on it.
-    if let Some(t) = this.as_ref().filter(|t| shell_core::available() && t.identified()) {
-        let id = t.id().key().to_string();
-        let on = shell_core::screen(&id).and_then(|v| v.get("enabled").and_then(serde_json::Value::as_bool)).unwrap_or(true);
-        let sw = gtk::Switch::new();
-        sw.set_active(on);
-        sw.connect_active_notify(move |s| {
-            if let Err(e) = shell_core::set_screen(&id, s.is_active()) {
-                window::toast(&e);
-            }
-        });
-        g.add(&widgets::icon_row(
-            "user-desktop-symbolic",
-            "Bar, dock and widgets",
-            "Turn off for a TV or a projector.",
-            Some(sw.upcast_ref()),
-        ));
-        widgets::keywords("desktop on this display bar dock widgets shell screen projector tv");
-    }
     if g.list.first_child().is_none() {
         g.wrapper.set_visible(false);
     }
@@ -890,6 +875,28 @@ fn display_cards(page: &Page, m: &Value, monitors: &[Value], live: &[LiveMonitor
     out
 }
 
+/// Shell Core's switch for a screen: the bar, dock and widgets on it.
+fn shell_switch(g: &widgets::Group, this: Option<&LiveMonitor>) {
+    if let Some(t) = this.filter(|t| shell_core::available() && t.identified()) {
+        let id = t.id().key().to_string();
+        let on = shell_core::screen(&id).and_then(|v| v.get("enabled").and_then(serde_json::Value::as_bool)).unwrap_or(true);
+        let sw = gtk::Switch::new();
+        sw.set_active(on);
+        sw.connect_active_notify(move |s| {
+            if let Err(e) = shell_core::set_screen(&id, s.is_active()) {
+                window::toast(&e);
+            }
+        });
+        g.add(&widgets::icon_row(
+            "user-desktop-symbolic",
+            "Bar, dock and widgets",
+            "Off for a TV or projector",
+            Some(sw.upcast_ref()),
+        ));
+        widgets::keywords("desktop on this display bar dock widgets shell screen projector tv");
+        }
+}
+
 /// "2880x1800@120.00Hz" → (2880, 1800, 120.0).
 fn parse_mode(s: &str) -> Option<(i64, i64, f64)> {
     let (size, hz) = s.trim_end_matches("Hz").split_once('@')?;
@@ -900,7 +907,7 @@ fn parse_mode(s: &str) -> Option<(i64, i64, f64)> {
 // ---------- More: the pages one level down ----------
 
 fn more(page: &Page, monitors: &Rc<Vec<Value>>, live: &Rc<Vec<LiveMonitor>>) {
-    let g = page.group("More");
+    let g = page.group("Advanced");
     let row = |sub: Sub, icon: &str, title: &str, value: &str| {
         let (m, l) = (monitors.clone(), live.clone());
         let (r, _) = widgets::nav_row(Some(icon), title, "", value, move || open(sub, m.clone(), l.clone()));
@@ -1184,7 +1191,7 @@ fn not_applied(saved: &Monitor, live: &Value) -> Option<String> {
     if let Some(want) = saved.scale {
         let have = live.get("scale").and_then(Value::as_f64).unwrap_or(want);
         if (have - want).abs() > 0.01 {
-            out.push(format!("the scale is {} rather than the saved {}", scale_label(have), scale_label(want)));
+            out.push(format!("scale {} instead of {}", scale_label(have), scale_label(want)));
         }
     }
     if let Some(mode) = saved.mode.as_deref().filter(|m| *m != "preferred") {
@@ -1195,12 +1202,12 @@ fn not_applied(saved: &Monitor, live: &Value) -> Option<String> {
             live.get("height").and_then(Value::as_i64).unwrap_or(0)
         );
         if size != have {
-            out.push(format!("it runs at {} rather than the saved {}", have.replace('x', " × "), size.replace('x', " × ")));
+            out.push(format!("{} instead of {}", have.replace('x', " × "), size.replace('x', " × ")));
         }
     }
     (!out.is_empty()).then(|| {
         format!(
-            "Not all of this display's saved settings took effect: {}. Hyprland may not support them on this screen.",
+            "Not applied: {}.",
             out.join(", and ")
         )
     })

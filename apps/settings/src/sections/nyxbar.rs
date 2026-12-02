@@ -812,6 +812,12 @@ pub fn build(page: &Page) {
     );
     widgets::keywords("arrange order move left center right section divider pill other plugins reset items");
     g.add(&r);
+    // Plugins sits with the arrangement, as the mockup has it (on NyxOS it's a drill-in).
+    if crate::platform::parent_tab("plugins") == Some("nyx-bar") {
+        let (r, _) = widgets::nav_row(None, "Plugins", "Install and arrange modules", "", || window::navigate("plugins"));
+        widgets::keywords("plugins modules install weather");
+        g.add(&r);
+    }
 }
 
 /// The arrangement editor, one level down.

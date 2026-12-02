@@ -1113,6 +1113,8 @@ fn ensure_built(id: &'static str) {
         .sections
         .iter()
         .filter(|s| crate::platform::parent_tab(s.id) == Some(sid) && s.shown())
+        // Pages their tab already links in place.
+        .filter(|s| !(s.id == "plugins" && sid == "nyx-bar"))
         .map(|s| (s.id, s.title, s.description))
         .collect();
     if !children.is_empty() {

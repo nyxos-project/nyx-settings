@@ -802,7 +802,7 @@ pub fn add_glyphs(root: &gtk::Widget) {
     fn walk(w: &gtk::Widget) {
         if let Some(b) = w.downcast_ref::<gtk::Button>()
             && b.has_css_class("text-button")
-            && !b.has_css_class("flat")
+            && !["flat", "chip", "segment", "page-tab", "choice-card"].iter().any(|c| b.has_css_class(c))
         {
             let label = b.label().map(|l| l.to_string()).unwrap_or_default();
             let want = format!("glyph-{}", glyph_for(&label));
