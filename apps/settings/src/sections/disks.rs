@@ -1118,16 +1118,27 @@ fn key_item(name: &str, colour: Option<Rgb>) -> gtk::Box {
     b
 }
 
-fn info(grid: &gtk::Grid, row: i32, k: &str, v: &str) {
-    let a = widgets::label(k, "dim");
+/// One fact in the partition's details: the mockup's small caps name over its value,
+/// two to a line (`n` counts them).
+fn info(grid: &gtk::Grid, n: i32, k: &str, v: &str) {
+    let cell = widgets::vbox(2);
+    cell.set_hexpand(true);
+    let a = widgets::label(&k.to_uppercase(), "dsk-key");
     a.set_xalign(0.0);
-    let b = widgets::label(v, "");
+    let b = widgets::label(v, "dsk-value");
     b.set_xalign(0.0);
     b.set_selectable(true);
+    b.set_can_focus(false);
     b.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    b.set_hexpand(true);
-    grid.attach(&a, 0, row, 1, 1);
-    grid.attach(&b, 1, row, 1, 1);
+    cell.append(&a);
+    cell.append(&b);
+    grid.attach(&cell, n % 2, n / 2, 1, 1);
+}
+
+/// A button that can't be used here, saying why on hover.
+fn unavailable(b: &gtk::Button, why: &str) {
+    b.set_sensitive(false);
+    b.set_tooltip_text(Some(why));
 }
 
 fn part_panel(d: &Drive, i: usize) -> gtk::Box {
@@ -1171,24 +1182,21 @@ fn part_panel(d: &Drive, i: usize) -> gtk::Box {
 
     let grid = gtk::Grid::new();
     grid.set_column_spacing(16);
-    grid.set_row_spacing(4);
-    let mut row = 0;
-    info(&grid, row, "Device", &p.device);
-    row += 1;
-    if !content.mounts.is_empty() {
-        info(&grid, row, "Mounted at", &content.mounts.join(", "));
-        row += 1;
-    }
+    grid.set_row_spacing(10);
+    grid.set_column_homogeneous(true);
+    let mut n = 0;
+    let mut fact = |k: &str, v: &str| {
+        info(&grid, n, k, v);
+        n += 1;
+    };
+    fact("Device", &p.device);
+    fact("Mounted at", &if content.mounts.is_empty() { "Not mounted".to_string() } else { content.mounts.join(", ") });
     if !content.uuid.is_empty() {
-        info(&grid, row, "UUID", &content.uuid);
-        row += 1;
+        fact("UUID", &content.uuid);
     }
+    fact("At startup", if p.fstab || content.fstab { "Yes · fstab" } else { "No" });
     if p.partition && !p.name.is_empty() && p.name != p.title() {
-        info(&grid, row, "Partition name", &p.name);
-        row += 1;
-    }
-    if p.fstab || content.fstab {
-        info(&grid, row, "At startup", "Mounted from /etc/fstab");
+        fact("Partition name", &p.name);
     }
     panel.append(&grid);
 
@@ -1199,116 +1207,170 @@ fn part_panel(d: &Drive, i: usize) -> gtk::Box {
         panel.append(&widgets::banner("In use: unmount or lock it to format, delete or shrink it.", false));
     }
 
-    let actions = gtk::FlowBox::new();
-    actions.set_selection_mode(gtk::SelectionMode::None);
-    actions.set_max_children_per_line(6);
-    actions.set_column_spacing(6);
-    actions.set_row_spacing(6);
+    // The mockup's four: Open, Resize, More (everything else) and Delete. Each one that
+    // can't be used here is still shown, greyed, with the reason on hover.
+    let actions = widgets::hbox(6);
     actions.add_css_class("part-actions");
-    let add = |b: gtk::Button| actions.append(&b);
     let (dd, pp) = (d.clone(), p.clone());
+    let system_why = "The system runs from this partition";
 
-    // Open, mount and unmount.
-    if content.filesystem && !p.system {
-        if let Some(m) = content.mounts.first().cloned() {
-            add(button("Open", "folder-open-symbolic", move || cmd::spawn(&["xdg-open", &m])));
+    // Open (or Mount, when it isn't mounted).
+    let open = match content.mounts.first().cloned() {
+        Some(m) => button("Open", "folder-open-symbolic", move || cmd::spawn(&["xdg-open", &m])),
+        None if content.filesystem && !p.system => {
             let (d2, path) = (dd.clone(), content.path.clone());
-            add(button("Unmount", "media-eject-symbolic", move || {
-                let path = path.clone();
-                run(&d2.block, "Unmounting", "Unmounted.", async move { udisks::unmount(&path).await });
-            }));
-        } else {
-            let (d2, path) = (dd.clone(), content.path.clone());
-            add(button("Mount", "folder-symbolic", move || {
+            button("Mount", "folder-symbolic", move || {
                 let path = path.clone();
                 run(&d2.block, "Mounting", "Mounted.", async move { udisks::mount(&path).await.map(|_| ()) });
-            }));
+            })
+        }
+        None => {
+            let b = button("Open", "folder-open-symbolic", || {});
+            unavailable(&b, if content.filesystem { system_why } else { "Nothing on it can be opened" });
+            b
+        }
+    };
+    open.add_css_class("suggested-action");
+    actions.append(&open);
+
+    let d2 = dd.clone();
+    let resize = button("Resize", "zoom-fit-best-symbolic", move || resize_dialog(&d2, i));
+    if !p.partition {
+        unavailable(&resize, "Only a partition can be resized");
+    } else if p.swap_active {
+        unavailable(&resize, "Swap that's in use can't be resized");
+    }
+    actions.append(&resize);
+
+    // Everything else, in a menu.
+    let list = widgets::vbox(2);
+    let popover = gtk::Popover::new();
+    let item = |b: gtk::Button| {
+        b.add_css_class("flat");
+        let pop = popover.clone();
+        b.connect_clicked(move |_| pop.popdown());
+        list.append(&b);
+        b
+    };
+    if content.filesystem {
+        let (d2, path) = (dd.clone(), content.path.clone());
+        let b = item(button("Unmount", "media-eject-symbolic", move || {
+            let path = path.clone();
+            run(&d2.block, "Unmounting", "Unmounted.", async move { udisks::unmount(&path).await });
+        }));
+        if p.system {
+            unavailable(&b, system_why);
+        } else if content.mounts.is_empty() {
+            unavailable(&b, "It isn't mounted");
         }
     }
-    if p.encrypted && !p.system {
+    if p.encrypted {
         if p.unlocked.is_some() {
-            if content.mounts.is_empty() {
-                let (d2, path) = (dd.clone(), p.path.clone());
-                add(button("Lock", "changes-prevent-symbolic", move || {
-                    let path = path.clone();
-                    run(&d2.block, "Locking", "Locked.", async move { udisks::lock(&path).await });
-                }));
+            let (d2, path) = (dd.clone(), p.path.clone());
+            let b = item(button("Lock", "changes-prevent-symbolic", move || {
+                let path = path.clone();
+                run(&d2.block, "Locking", "Locked.", async move { udisks::lock(&path).await });
+            }));
+            if p.system {
+                unavailable(&b, system_why);
+            } else if !content.mounts.is_empty() {
+                unavailable(&b, "Unmount it first");
             }
         } else {
             let (d2, p2) = (dd.clone(), pp.clone());
-            add(button("Unlock…", "changes-allow-symbolic", move || unlock_dialog(&d2, &p2)));
+            item(button("Unlock…", "changes-allow-symbolic", move || unlock_dialog(&d2, &p2)));
         }
     }
-    if content.filesystem && ["ext4", "ext3", "btrfs", "vfat", "exfat", "ntfs", "xfs"].contains(&content.fs.as_str()) && !p.system
-    {
-        let (d2, p2) = (dd.clone(), pp.clone());
-        add(button("Rename…", "document-edit-symbolic", move || label_dialog(&d2, &p2)));
+    let (d2, p2) = (dd.clone(), pp.clone());
+    let b = item(button("Rename…", "document-edit-symbolic", move || label_dialog(&d2, &p2)));
+    if !(content.filesystem && ["ext4", "ext3", "btrfs", "vfat", "exfat", "ntfs", "xfs"].contains(&content.fs.as_str())) {
+        unavailable(&b, "This kind of partition has no name to change");
+    } else if p.system {
+        unavailable(&b, system_why);
     }
-    if p.partition && !p.swap_active {
-        let d2 = dd.clone();
-        add(button("Resize…", "zoom-fit-best-symbolic", move || resize_dialog(&d2, i)));
-    }
-    if content.filesystem && content.mounts.is_empty() && udisks::can_check(&content.fs).0 {
-        let (d2, path) = (dd.clone(), content.path.clone());
-        add(button("Check", "emblem-ok-symbolic", move || {
-            let path = path.clone();
-            let block = d2.block.clone();
-            run(&block, "Checking", "Check finished.", async move {
-                let fine = udisks::check(&path, false).await?;
-                if fine {
-                    window::toast("No problems found.");
-                    Ok(())
-                } else {
-                    let path2 = path.clone();
-                    window::toast_action("Problems found.", "Repair", move || {
-                        let path2 = path2.clone();
-                        glib::spawn_future_local(async move {
-                            match udisks::check(&path2, true).await {
-                                Ok(true) => window::toast("Repaired."),
-                                Ok(false) => window::toast("Some problems couldn't be repaired."),
-                                Err(e) => window::toast(&format!("{e}")),
-                            }
-                        });
+    let (d2, path) = (dd.clone(), content.path.clone());
+    let b = item(button("Check", "emblem-ok-symbolic", move || {
+        let path = path.clone();
+        let block = d2.block.clone();
+        run(&block, "Checking", "Check finished.", async move {
+            let fine = udisks::check(&path, false).await?;
+            if fine {
+                window::toast("No problems found.");
+                Ok(())
+            } else {
+                let path2 = path.clone();
+                window::toast_action("Problems found.", "Repair", move || {
+                    let path2 = path2.clone();
+                    glib::spawn_future_local(async move {
+                        match udisks::check(&path2, true).await {
+                            Ok(true) => window::toast("Repaired."),
+                            Ok(false) => window::toast("Some problems couldn't be repaired."),
+                            Err(e) => window::toast(&format!("{e}")),
+                        }
                     });
-                    Ok(())
-                }
-            });
-        }));
+                });
+                Ok(())
+            }
+        });
+    }));
+    if !(content.filesystem && udisks::can_check(&content.fs).0) {
+        unavailable(&b, "This kind of partition can't be checked here");
+    } else if !content.mounts.is_empty() {
+        unavailable(&b, "Unmount it to check it");
     }
-    if !p.in_use() {
-        let (d2, p2) = (dd.clone(), pp.clone());
-        add(button("Format…", "edit-clear-symbolic", move || format_dialog(&d2, &p2)));
+    let (d2, p2) = (dd.clone(), pp.clone());
+    let b = item(button("Format…", "edit-clear-symbolic", move || format_dialog(&d2, &p2)));
+    if p.in_use() {
+        unavailable(&b, if p.system { system_why } else { "In use: unmount or lock it first" });
     }
     // Changing the system's own passphrase is fine: the old one stops working.
     if p.encrypted {
         let (d2, p2) = (dd.clone(), pp.clone());
-        add(button("Passphrase…", "dialog-password-symbolic", move || passphrase_dialog(&d2, &p2)));
+        item(button("Passphrase…", "dialog-password-symbolic", move || passphrase_dialog(&d2, &p2)));
     }
-    if content.filesystem && !p.system && !content.fstab {
+    if content.filesystem {
         let p2 = pp.clone();
-        add(button("Mount at startup…", "emblem-synchronizing-symbolic", move || {
+        let b = item(button("Mount at startup…", "emblem-synchronizing-symbolic", move || {
             super::mounts::startup_dialog(Some(p2.content().clone()))
         }));
+        if p.system || content.fstab {
+            unavailable(&b, "It's mounted at startup already");
+        }
     }
-    if p.partition && !p.in_use() {
-        let (d2, p2) = (dd.clone(), pp.clone());
-        let del = button("Delete…", "user-trash-symbolic", move || {
-            let (d3, p3) = (d2.clone(), p2.clone());
-            confirm_erase(
-                &format!("Deleting removes {} ({}, {})", p2.title(), bytes_text(p2.size), p2.kind()),
-                &p2.short(),
-                warnings_for(&p2, &d2),
-                "Delete",
-                move || {
-                    let path = p3.path.clone();
-                    pick(&d3.block, Pick::Free(p3.offset));
-                    run(&d3.block, &format!("Deleting {}", p3.short()), "Deleted.", async move { udisks::delete(&path).await });
-                },
-            );
-        });
-        del.add_css_class("destructive-action");
-        add(del);
+    let d2 = dd.clone();
+    item(button("Drive health", "emblem-default-symbolic", move || health_dialog(&d2)));
+    popover.set_child(Some(&list));
+    let more = gtk::MenuButton::new();
+    let c = widgets::hbox(6);
+    c.append(&gtk::Image::from_icon_name("view-more-symbolic"));
+    c.append(&gtk::Label::new(Some("More")));
+    more.set_child(Some(&c));
+    more.add_css_class("flat");
+    more.set_popover(Some(&popover));
+    actions.append(&more);
+
+    let (d2, p2) = (dd.clone(), pp.clone());
+    let del = button("Delete", "user-trash-symbolic", move || {
+        let (d3, p3) = (d2.clone(), p2.clone());
+        confirm_erase(
+            &format!("Deleting removes {} ({}, {})", p2.title(), bytes_text(p2.size), p2.kind()),
+            &p2.short(),
+            warnings_for(&p2, &d2),
+            "Delete",
+            move || {
+                let path = p3.path.clone();
+                pick(&d3.block, Pick::Free(p3.offset));
+                run(&d3.block, &format!("Deleting {}", p3.short()), "Deleted.", async move { udisks::delete(&path).await });
+            },
+        );
+    });
+    del.add_css_class("destructive-action");
+    if !p.partition {
+        unavailable(&del, "Only a partition can be deleted");
+    } else if p.in_use() {
+        unavailable(&del, if p.system { system_why } else { "In use: unmount or lock it first" });
     }
+    actions.append(&del);
     panel.append(&actions);
     panel
 }
@@ -1413,15 +1475,9 @@ pub fn build(page: &Page) {
     if !chosen.is_empty() {
         choose(&chosen);
     }
-    let hint = page.group("");
-    hint.add(&widgets::icon_row(
-        "dialog-password-symbolic",
-        "Changes ask for your password",
-        "Once, then it's remembered for a few minutes.",
-        None,
-    ));
-    widgets::keywords("password permission polkit remember users");
     super::cleanup::build(page);
+    page.plain_group("").add(&crate::kit::group_note("Changes ask for your password once, then it's remembered for a few minutes."));
+    widgets::keywords("password permission polkit remember users");
 }
 
 #[cfg(test)]

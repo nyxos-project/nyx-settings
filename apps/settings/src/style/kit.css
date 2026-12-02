@@ -733,3 +733,9 @@ window.settings-window .row-tile.app-tone-orange { color: #f5875a; }
 window.settings-window .row-tile.app-tone-red { color: #f2655f; }
 window.settings-window .row-tile.app-tone-grey { color: #9ea2bf; }
 window.settings-window .row-tile.app-tone-sky { color: #7dcfff; }
+
+/* On a preview's stage too, the main action is a rim and a glow, not a solid fill. */
+window.settings-window .preview-pane button.suggested-action {
+  background-color: alpha(@theme_accent, 0.08);
+  background-image: none;
+}

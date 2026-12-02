@@ -422,3 +422,15 @@ window.settings-window button.ext-deck-key image {
   font-size: 0.889em;
   color: @theme_dim_text;
 }
+
+/* The partition's details: a small caps name over each value, two to a line. */
+.dsk-detail .dsk-key {
+  font-size: 0.75em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: @theme_text_tertiary;
+}
+
+.dsk-detail .dsk-value {
+  font-weight: 500;
+}
