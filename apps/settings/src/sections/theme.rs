@@ -816,7 +816,7 @@ fn apply_theme(st: &Rc<State>, b: &gtk::Button) {
 // ----- Theme cards -----
 
 /// How many cards show before "Show all".
-const FIRST: usize = 8;
+const FIRST: usize = 6;
 
 fn theme_card(choice: &Choice) -> (gtk::Button, gtk::Label) {
     let card = gtk::Button::new();
@@ -887,10 +887,10 @@ fn themes_group(page: &Page, st: &Rc<State>) {
 
     let flow = gtk::FlowBox::new();
     flow.set_selection_mode(gtk::SelectionMode::None);
-    flow.set_max_children_per_line(4);
-    flow.set_min_children_per_line(4);
+    flow.set_max_children_per_line(3);
+    flow.set_min_children_per_line(3);
     flow.set_row_spacing(10);
-    flow.set_column_spacing(8);
+    flow.set_column_spacing(10);
     flow.set_homogeneous(true);
     let cards: Rc<RefCell<Vec<(String, gtk::Button, gtk::Label, gtk::FlowBoxChild)>>> = Rc::default();
     for choice in &st.choices {
@@ -949,6 +949,21 @@ fn themes_group(page: &Page, st: &Rc<State>) {
         st.choices.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(" ")
     ));
     g.add(&row);
+    // Adding one: from the library (Install) or a theme of your own (Import).
+    let buttons = widgets::hbox(8);
+    buttons.set_margin_top(10);
+    for name in ["Install", "Import"] {
+        let b = gtk::Button::with_label(name);
+        b.connect_clicked(|_| {
+            open(widgets::subpage("Themes and app themes", 640, |p| {
+                super::themes::library_group(p);
+                super::themes::install_group(p);
+                super::themes::apps_group(p);
+            }))
+        });
+        buttons.append(&b);
+    }
+    g.add(&buttons);
 }
 
 // ----- Wallpaper (Omarchy) -----
