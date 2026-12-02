@@ -800,6 +800,10 @@ pub fn glyph_for(label: &str) -> &'static str {
 /// draws before the label). Flat buttons stay bare, as in the mockup.
 pub fn add_glyphs(root: &gtk::Widget) {
     fn walk(w: &gtk::Widget) {
+        // A toggle (a chip, a segment) is a choice, not an action: no glyph.
+        if w.is::<gtk::ToggleButton>() {
+            return;
+        }
         if let Some(b) = w.downcast_ref::<gtk::Button>()
             && b.has_css_class("text-button")
             && !["flat", "chip", "segment", "page-tab", "choice-card"].iter().any(|c| b.has_css_class(c))

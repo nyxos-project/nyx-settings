@@ -446,6 +446,10 @@ window.settings-window .device-card.selected {
   -gtk-icon-size: 16px;
 }
 
+window.settings-window .plain-list > .settings-option.device-card {
+  padding: 12px 14px;
+}
+
 .device-card .device-name {
   font-weight: 600;
 }

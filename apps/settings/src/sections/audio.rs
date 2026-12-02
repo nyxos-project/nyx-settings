@@ -469,7 +469,7 @@ pub fn build(page: &Page) {
     equalizer(&pv, &eq, running, routed, &out_name);
 
     // ----- Plays through -----
-    let g = page.group("Plays through");
+    let g = page.plain_group("Plays through");
     widgets::keywords("speakers headphones hdmi output device");
     let mut first: Option<gtk::CheckButton> = None;
     for dev in &sinks {
@@ -479,14 +479,24 @@ pub fn build(page: &Page) {
         } else {
             first = Some(radio.clone());
         }
-        radio.set_active(dev.name == current_out);
-        radio.set_valign(gtk::Align::Center);
+        let in_use = dev.name == current_out;
+        radio.set_active(in_use);
+        // The card is the choice (the mockup's device cards); the radio keeps the group.
+        radio.set_visible(false);
         let (icon, how) = kind(dev);
-        let r = widgets::row(&dev.description, how, None);
-        r.prepend(&widgets::tile(icon));
+        let mark = widgets::label(if in_use { "In use" } else { "Available" }, "device-mark");
+        mark.set_valign(gtk::Align::Center);
+        let r = widgets::row(&dev.description, how, Some(mark.upcast_ref()));
+        let glyph = crate::kit::glyph(icon);
+        glyph.add_css_class("device-glyph");
+        r.prepend(&glyph);
         r.prepend(&radio);
-        r.add_css_class("with-tile");
+        r.add_css_class("device-card");
         r.add_css_class("snd-device");
+        if in_use {
+            r.add_css_class("on");
+        }
+        r.set_cursor_from_name(Some("pointer"));
         widgets::keywords("output device speakers headphones");
         // The whole row picks it.
         let click = gtk::GestureClick::new();
@@ -566,7 +576,7 @@ pub fn build(page: &Page) {
         max_opts.push((max.to_string(), format!("{max}%")));
         max_opts.sort_by_key(|(id, _)| id.parse::<u32>().unwrap_or(0));
     }
-    let (r, _) = widgets::choice_row("Maximum volume", "Above 100% can distort.", max_opts, &max.to_string(), move |v| {
+    let (r, _) = widgets::choice_row("Maximum volume", "Above 100% can distort", max_opts, &max.to_string(), move |v| {
         let m: u32 = v.parse().unwrap_or(100);
         scale.set_range(0.0, m as f64);
         store::update(true, |s| s.max_volume = if m > 100 { Some(m) } else { None });
@@ -846,6 +856,7 @@ fn equalizer(pv: &widgets::Preview, eq: &Rc<RefCell<Eq>>, running: bool, routed:
     for (id, name) in preset_opts.iter() {
         let b = gtk::ToggleButton::with_label(name);
         b.add_css_class("snd-chip");
+        b.add_css_class("chip");
         super::displays::tint(&b);
         b.set_active(*id == eq.borrow().preset);
         let (apply, guard, id2, mark) = (apply_preset.clone(), guard.clone(), id.clone(), mark_chip.clone());
