@@ -2011,7 +2011,9 @@ pub fn boot(page: &Page) {
     // The boot screen: a swatch for each theme.
     let changed_boot = pill("Changed", "accent");
     changed_boot.set_visible(false);
-    let g = head_group(page, "Boot screen", &[changed_boot.upcast_ref()], true);
+    // The mockup's one list: the boot and sign-in looks, the logo, hibernation and the
+    // earlier generations. The boot screen's swatches open from its Choose.
+    let g = page.group("");
     let grid = gtk::Grid::new();
     grid.add_css_class("nx2-bt-swatches");
     grid.set_column_homogeneous(true);
@@ -2081,15 +2083,31 @@ pub fn boot(page: &Page) {
         });
         picker.append(&more);
     }
-    let holder = widgets::stacked_row("", "", picker.upcast_ref());
-    holder.add_css_class("nx2-bt-pick");
+    picker.add_css_class("nx2-bt-pick");
+    picker.set_size_request(420, -1);
+    let choose = gtk::Button::with_label("Choose");
+    let popover = gtk::Popover::new();
+    popover.set_child(Some(&picker));
+    popover.set_parent(&choose);
+    {
+        let pop = popover.clone();
+        choose.connect_clicked(move |_| pop.popup());
+    }
+    choose.connect_destroy(move |_| popover.unparent());
+    let end = widgets::hbox(8);
+    end.append(&changed_boot);
+    end.append(&choose);
+    let current = if now_boot.is_empty() {
+        "Same as the system".to_string()
+    } else {
+        b.looks.iter().find(|l| l.id == now_boot).map_or(now_boot.clone(), |l| l.name.clone())
+    };
+    g.add(&widgets::row("Boot theme", &current, Some(end.upcast_ref())));
     widgets::keywords("boot screen plymouth splash theme look");
-    g.add(&holder);
 
     // The sign-in screen's look.
     let changed_login = pill("Changed", "accent");
     changed_login.set_visible(false);
-    let g = head_group(page, "Sign-in screen", &[changed_login.upcast_ref()], true);
     let mut themes = vec![("".to_string(), "Same as the system".to_string())];
     themes.extend(b.looks.iter().map(|l| (l.id.clone(), l.name.clone())));
     let dd = widgets::dropdown(&themes, &now_login);
@@ -2108,11 +2126,15 @@ pub fn boot(page: &Page) {
             stage.queue_draw();
         });
     }
-    g.add(&widgets::icon_row("avatar-default-symbolic", "Look", "Follows the system unless set", Some(dd.upcast_ref())));
+    let end = widgets::hbox(8);
+    end.append(&changed_login);
+    end.append(&dd);
+    let r = widgets::row("Login theme", "", Some(end.upcast_ref()));
+    r.set_tooltip_text(Some("The sign-in screen follows the system unless set"));
+    g.add(&r);
     widgets::keywords("sign-in screen greeter login theme look");
 
     // The logo, on both screens.
-    let g = page.group("System logo");
     let stage_logo = {
         let (b, staged, stage, show) = (b.clone(), staged.clone(), stage.clone(), show.clone());
         Rc::new(move |change: Option<Change>| {
@@ -2146,20 +2168,25 @@ pub fn boot(page: &Page) {
     };
     let r = crate::sections::themes::system_logo_row(s.logo.as_ref(), stage_logo);
     if let Some(d) = description_of(r.upcast_ref()) {
-        d.set_text("On both screens, and in apps");
+        d.set_text("");
+        d.set_visible(false);
     }
     r.set_tooltip_text(Some("An SVG drawn in currentColor takes each theme's colour; a PNG is shown as it is."));
     widgets::keywords("logo brand mark emblem picture svg png boot sign-in");
     g.add(&r);
 
-    let g = page.group("");
-    gap(&g);
+    // Hibernation is set where sleep is: Power's lid and sleep.
+    let hibernate = s.power.hibernate_delay.is_some() || s.power.login.values().any(|a| a.contains("hibernate"));
+    let (r, _) = widgets::nav_row(None, "Hibernation", "", if hibernate { "On" } else { "Off" }, || window::navigate("power"));
+    r.set_tooltip_text(Some("Set with sleep and the lid, under Power"));
+    widgets::keywords("hibernate hibernation suspend sleep");
+    g.add(&r);
     let n = b.generations.len();
     let (r, _) = widgets::nav_row(
-        Some("document-open-recent-symbolic"),
+        None,
         "Earlier generations",
-        &if n > 0 { format!("{n} in the boot menu") } else { "The boot menu lists the system's earlier generations".into() },
-        "Updates",
+        "On Updates → History",
+        &if n > 0 { n.to_string() } else { String::new() },
         || window::navigate("updates"),
     );
     widgets::keywords("recovery earlier generations boot menu rollback");

@@ -187,8 +187,11 @@ pub fn build(page: &Page) {
             );
         },
     );
-    let (r, _) = widgets::nav_row(None, "Boot snapshots", "On System → Boot", "", || window::navigate("boot"));
-    g.add(&r);
+    // NyxOS has no snapshots: its earlier generations are the way back (above).
+    if crate::platform::PLATFORM == crate::platform::Platform::Omarchy {
+        let (r, _) = widgets::nav_row(None, "Boot snapshots", "On System → Boot", "", || window::navigate("boot"));
+        g.add(&r);
+    }
     widgets::keywords("clean cleanup free space cache pacman orphans journal logs trash thumbnails snapshots");
 }
 
