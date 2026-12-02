@@ -455,6 +455,58 @@ fn this_computer(page: &Page) {
     widgets::keywords("hostname computer name network");
 }
 
+/// NyxOS: the mockup's list first (the versions, resetting what changed, exporting);
+/// the rest follows under More.
+fn mockup_list(page: &Page) {
+    let s = read_specs();
+    let g = page.group("");
+    let (r, _) = widgets::info_row(&s.system.0, &s.system.1);
+    g.add(&r);
+    let (r, _) = widgets::info_row("Kernel", &s.kernel);
+    g.add(&r);
+    if !s.hyprland.is_empty() {
+        let (r, _) = widgets::info_row("Hyprland", &s.hyprland);
+        g.add(&r);
+    }
+    widgets::keywords("version kernel linux hyprland nyxos");
+    let c = std::rc::Rc::new(read_changes());
+    let reset = gtk::Button::with_label("Reset");
+    reset.set_sensitive(c.total > 0 || !c.others.is_empty());
+    reset.connect_clicked(move |_| {
+        let c = c.clone();
+        widgets::subpage("Your changes", 560, move |p| {
+            changes_page(p, &c);
+            widgets::forget_rows(&p.body);
+        });
+    });
+    g.add(&widgets::row("Reset changed options", "", Some(reset.upcast_ref())));
+    widgets::keywords("reset defaults changed modified");
+    let export_button = gtk::Button::with_label("Export");
+    export_button.set_tooltip_text(Some("Save a backup file to keep or to bring to another computer"));
+    export_button.connect_clicked(|_| export());
+    g.add(&widgets::row("Export settings", "", Some(export_button.upcast_ref())));
+    widgets::keywords("export backup save copy transfer");
+
+    // The rest of what About has: the name, the generation, importing.
+    let g = page.group("More");
+    let host = cmd::output(&["hostnamectl", "hostname"]).unwrap_or_else(sysinfo::hostname);
+    let (r, _) = widgets::nav_row(None, "Computer name", "", &host, || window::navigate("region"));
+    widgets::keywords("hostname computer name network");
+    g.add(&r);
+    if let Some(current) = crate::platform::nyxos::generations().into_iter().find(|x| x.current) {
+        let (r, _) = widgets::nav_row(None, "Generation", "Updates and going back", &current.number.to_string(), || {
+            window::navigate("updates")
+        });
+        widgets::keywords("update upgrade rollback generation version nixos");
+        g.add(&r);
+    }
+    let load = gtk::Button::with_label("Import");
+    load.set_tooltip_text(Some("Replace these settings with a backup's. Settings restarts to use them."));
+    load.connect_clicked(|_| import());
+    g.add(&widgets::row("Import settings", "", Some(load.upcast_ref())));
+    widgets::keywords("import restore load backup");
+}
+
 // ---------- Versions ----------
 
 /// Settings' own version and updates, and extension updates.
@@ -805,6 +857,11 @@ fn restored() {
 
 pub fn build(page: &Page) {
     computer_preview(page);
+    if crate::platform::PLATFORM == crate::platform::Platform::NyxOS {
+        mockup_list(page);
+        settings_group(page);
+        return;
+    }
     this_computer(page);
     settings_group(page);
     crate::platform::about(page);
