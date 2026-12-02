@@ -57,13 +57,33 @@ pub fn install() {
 /// one a theme lacks).
 fn swatch_colors(p: &Palette) -> String {
     let swatches = nyx_theme::swatches();
-    ["blue", "violet", "pink", "red", "coral", "amber", "green", "teal"]
+    let mut css: String = ["blue", "violet", "pink", "red", "coral", "amber", "green", "teal"]
         .iter()
         .map(|name| {
             let c = swatches.iter().find(|(n, _)| n == name).map(|(_, c)| c.clone()).unwrap_or_else(|| p.accent.clone());
             format!("@define-color cc_{name} {c};\n")
         })
-        .collect()
+        .collect();
+    css.push_str(&depth_colors(&p.bg));
+    css
+}
+
+/// The surfaces the mockup sets a shade below the page: the sidebar, and the stage a
+/// preview sits on. A dark theme goes darker; a light one only a touch, so it stays light.
+fn depth_colors(bg: &str) -> String {
+    let (sidebar, stage, stage_low) = if is_light(bg) { (0.035, 0.03, 0.06) } else { (0.25, 0.35, 0.3) };
+    format!(
+        "@define-color settings_sidebar mix(@theme_bg, black, {sidebar});\n\
+         @define-color settings_stage mix(@theme_bg, black, {stage});\n\
+         @define-color settings_stage_low mix(@theme_bg, black, {stage_low});\n"
+    )
+}
+
+/// Whether a `#rrggbb` colour is light (its luminance past the middle).
+fn is_light(hex: &str) -> bool {
+    let h = hex.trim_start_matches('#');
+    let c = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).map_or(0.0, |v| f64::from(v) / 255.0);
+    h.len() >= 6 && 0.2126 * c(0) + 0.7152 * c(2) + 0.0722 * c(4) > 0.5
 }
 
 /// Icons the icon themes don't have, shipped inside the program.
@@ -94,4 +114,14 @@ fn install_icons(display: &gtk::gdk::Display) {
         }
     }
     gtk::IconTheme::for_display(display).add_search_path(&dir);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn tells_light_backgrounds_from_dark() {
+        assert!(super::is_light("#f4f1ea"));
+        assert!(!super::is_light("#0d0e12"));
+        assert!(!super::is_light("not a colour"));
+    }
 }
