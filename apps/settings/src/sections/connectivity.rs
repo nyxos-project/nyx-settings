@@ -387,8 +387,7 @@ fn wifi(page: &Page) {
     let g = titled_group(page, "Networks", &[looked.upcast_ref(), rescan.upcast_ref()]);
     let list = widgets::vbox(0);
     g.add(&list);
-    let hidden = widgets::icon_row("list-add-symbolic", "Join a hidden network…", "One that doesn't show its name.", None);
-    hidden.add_css_class("cn-add-row");
+    let hidden = widgets::icon_row("list-add-symbolic", "Hidden network", "Join by name", Some(add_button("Join").upcast_ref()));
     widgets::keywords("wifi network join connect password ssid forget hotspot hidden");
     g.add(&hidden);
 
@@ -673,6 +672,16 @@ fn password_box(ssid: &str, refill: Rc<dyn Fn()>) -> gtk::Box {
     glib::idle_add_local_once(move || {
         e.grab_focus();
     });
+    b
+}
+
+/// The accent button at the end of a row the whole of which is clicked (the row
+/// handles it, so the button only shows what a click does).
+fn add_button(label: &str) -> gtk::Button {
+    let b = gtk::Button::with_label(label);
+    b.add_css_class("accent");
+    b.set_can_target(false);
+    b.set_focusable(false);
     b
 }
 
@@ -1110,8 +1119,7 @@ fn bluetooth(page: &Page) {
     widgets::keywords("bluetooth pair headphones earbuds keyboard mouse speaker controller connect forget");
     let mine = widgets::vbox(0);
     g.add(&mine);
-    let pair = widgets::icon_row("list-add-symbolic", "Pair a new device…", "Put it in pairing mode first.", None);
-    pair.add_css_class("cn-add-row");
+    let pair = widgets::icon_row("list-add-symbolic", "Pair a device", "Put it in pairing mode first", Some(add_button("Pair").upcast_ref()));
     widgets::keywords("pair new find search discover");
     g.add(&pair);
     let nearby_group = titled_group(page, "Nearby", &[]);
@@ -1252,7 +1260,7 @@ fn show_device(ui: &Rc<BtUi>, data: &BtData, shown: Option<(bt::Device, bt::Info
     clear(&ui.unpair);
     let Some((d, info)) = shown else {
         let (title, line) = if data.powered {
-            ("No devices yet", "Choose Pair a new device on the left, with the device in pairing mode.")
+            ("No devices yet", "Choose Pair on the left, with the device in pairing mode.")
         } else {
             ("Bluetooth is off", "Turn it on to connect your devices.")
         };
