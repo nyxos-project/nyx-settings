@@ -1107,6 +1107,21 @@ fn ensure_built(id: &'static str) {
     if let Some(tab) = crate::platform::parent_tab(sid) {
         page.back_to(move || navigate(tab));
     }
+    // A tab's drill-in pages, each a row at its foot (the mockup's rows that open a level down).
+    let children: Vec<(&'static str, &'static str, &'static str)> = ui
+        .borrow()
+        .sections
+        .iter()
+        .filter(|s| crate::platform::parent_tab(s.id) == Some(sid) && s.shown())
+        .map(|s| (s.id, s.title, s.description))
+        .collect();
+    if !children.is_empty() {
+        let g = page.group("More");
+        for (id, title, about) in children {
+            let (r, _) = widgets::nav_row(None, title, about, "", move || navigate(id));
+            g.add(&r);
+        }
+    }
     mark_page(&page.root, NARROW.with(|n| n.get()));
     let stack = ui.borrow().stack.clone();
     stack.add_named(&page.root, Some(sid));
