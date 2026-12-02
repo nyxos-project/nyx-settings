@@ -660,12 +660,46 @@ pub fn services(page: &Page) {
         picked: Cell::new(0),
     });
 
-    // The switchboard: a tile for each service, which opens it in the preview.
-    let note = head_note("Default is what NyxOS chooses");
-    let g = head_group(page, "System services", &[note.upcast_ref()], false);
-    let grid = gtk::Grid::new();
+    // The mockup's filter: which to show, and a search.
+    let g = page.group("Filter");
+    let shown: Rc<RefCell<(String, String)>> = Rc::new(RefCell::new(("all".into(), String::new())));
+    let grid = gtk::FlowBox::new();
+    let refilter = {
+        let grid = grid.clone();
+        move || grid.invalidate_filter()
+    };
+    let seg = {
+        let (shown, refilter) = (shown.clone(), refilter.clone());
+        widgets::segmented(
+            &[("all".to_string(), "All".to_string()), ("on".to_string(), "On".to_string()), ("off".to_string(), "Off".to_string())],
+            "all",
+            move |v| {
+                shown.borrow_mut().0 = v;
+                refilter();
+            },
+        )
+    };
+    g.add(&widgets::row("Show", "", Some(seg.upcast_ref())));
+    let find = gtk::SearchEntry::new();
+    find.set_placeholder_text(Some("Find a service"));
+    {
+        let (shown, refilter) = (shown.clone(), refilter.clone());
+        find.connect_search_changed(move |e| {
+            shown.borrow_mut().1 = e.text().to_lowercase();
+            refilter();
+        });
+    }
+    g.add(&widgets::row("Search", "", Some(find.upcast_ref())));
+    widgets::keywords("filter search services on off");
+
+    // The switchboard: a tile for each service, three to a line, which opens it in the
+    // preview. Default is what NyxOS chooses.
+    let g = page.group("Services");
     grid.add_css_class("nx2-svc-grid");
-    grid.set_column_homogeneous(true);
+    grid.set_selection_mode(gtk::SelectionMode::None);
+    grid.set_homogeneous(true);
+    grid.set_min_children_per_line(3);
+    grid.set_max_children_per_line(3);
     grid.set_row_spacing(8);
     grid.set_column_spacing(8);
     let mut first: Option<gtk::ToggleButton> = None;
@@ -700,7 +734,22 @@ pub fn services(page: &Page) {
             }
         });
         svc.show_state();
-        grid.attach(&b, (i % 2) as i32, (i / 2) as i32, 1, 1);
+        grid.insert(&b, -1);
+    }
+    {
+        let (c, shown) = (c.clone(), shown.clone());
+        grid.set_filter_func(move |child| {
+            let i = child.index() as usize;
+            let Some(svc) = c.list.get(i) else { return true };
+            let (which, q) = &*shown.borrow();
+            let state = match which.as_str() {
+                "on" => svc.on_now() == Some(true),
+                "off" => svc.on_now() != Some(true),
+                _ => true,
+            };
+            let name = if svc.info.short.is_empty() { svc.what } else { svc.info.short };
+            state && (q.is_empty() || name.to_lowercase().contains(q.as_str()) || svc.name.contains(q.as_str()))
+        });
     }
     let holder = widgets::stacked_row("", "", grid.upcast_ref());
     holder.add_css_class("bare");

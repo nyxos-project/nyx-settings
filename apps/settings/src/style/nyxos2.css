@@ -163,12 +163,17 @@ window.settings-window button.nx2-link.armed {
 
 /* ---------- Services ---------- */
 
+/* Each service is a small card with a hairline rim, as in the mockup's grid. */
 window.settings-window button.nx2-svc-tile {
   padding: 8px 10px;
   border-radius: var(--nyx-radius-card);
-  background: @theme_card;
+  background: mix(@theme_card, @theme_text, 0.025);
   border: none;
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.08);
+}
+
+.nx2-svc-grid > flowboxchild {
+  padding: 0;
 }
 
 window.settings-window button.nx2-svc-tile:hover {
