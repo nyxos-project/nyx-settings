@@ -423,7 +423,8 @@ window.settings-window button.device-card {
 }
 
 window.settings-window button.device-card:checked,
-window.settings-window .device-card.on {
+window.settings-window .device-card.on,
+window.settings-window .device-card.selected {
   background: mix(@theme_card, @theme_accent, 0.12);
   box-shadow: inset 0 0 0 1.5px @theme_accent;
 }

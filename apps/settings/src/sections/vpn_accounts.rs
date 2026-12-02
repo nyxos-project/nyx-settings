@@ -333,8 +333,8 @@ pub fn build(page: &Page) {
     );
 }
 
-/// Accounts › VPN (NyxOS): the VPN accounts and imported profiles, adding one, and
-/// where connecting lives (Network). Adding one fills the page.
+/// Accounts › VPN (NyxOS): provider accounts (signing in), imported WireGuard and
+/// OpenVPN profiles, and adding either; connecting lives under Network › VPN.
 pub fn page(page: &Page) {
     if adding() {
         add_page(page);
@@ -343,24 +343,56 @@ pub fn page(page: &Page) {
     let pv = page.split();
     pv.head("Accounts", "", &[]);
     pv.add(&crate::kit::consequence(
-        "Add provider accounts and profiles here. Connecting and tunnels live under Network.",
+        "Add provider accounts and profiles here. Connect and tunnels live under Network → VPN.",
     ));
     let card = crate::kit::rich_card();
-    let services = installed();
-    if services.is_empty() {
+    let current = chosen();
+    let set_up = installed();
+    if set_up.is_empty() {
         card.append(&crate::kit::rich_row("No VPN yet", "Add one on the left", "", None).0);
     }
-    let current = chosen();
-    for (id, name) in &services {
-        let on = current.as_deref() == Some(id.as_str());
+    for (id, name) in &set_up {
+        let tile = current.as_deref() == Some(id.as_str());
         let kind = if id.starts_with("nm:") { "Imported profile" } else { "Provider" };
-        card.append(&crate::kit::rich_row(name, kind, "", on.then(|| crate::kit::chip("Tile", true).upcast()).as_ref()).0);
+        card.append(&crate::kit::rich_row(name, kind, if tile { "Control Center" } else { "" }, None).0);
     }
     pv.add(&card);
-    pv.foot("emblem-ok-symbolic", "The Control Center's VPN tile connects the one you pick.");
-    build(page);
+    pv.foot("emblem-ok-symbolic", "The Control Center's VPN tile connects the one chosen under Network → VPN.");
+
+    let g = page.group("Providers");
+    for p in PROVIDERS.iter().filter(|p| has_app(p)) {
+        g.add(&provider_row(*p));
+    }
+    let add = gtk::Button::with_label("Add");
+    add.add_css_class("accent");
+    add.connect_clicked(|_| show_add(true));
+    g.add(&widgets::row("Add a VPN account", "Provider login or credentials", Some(add.upcast_ref())));
+    widgets::keywords("vpn provider account nordvpn expressvpn proton pia mullvad surfshark windscribe sign in");
+
+    let g = page.group("Imported profiles");
+    for (name, uuid, kind) in nm_vpns() {
+        let n2 = name.clone();
+        let del = widgets::confirm_button("Remove", "Click again to remove", move |_| {
+            let n3 = n2.clone();
+            cmd::run_async(&["nmcli", "connection", "delete", "uuid", &uuid], move |r| match r {
+                Ok(_) => {
+                    window::toast(&format!("Removed {n3}"));
+                    refresh();
+                }
+                Err(e) => window::toast(&format!("Couldn't remove {n3}: {e}")),
+            });
+        });
+        g.add(&widgets::row(&name, &format!("{kind} · Ready"), Some(del.upcast_ref())));
+    }
+    let import = gtk::Button::with_label("Import");
+    import.connect_clicked(|_| show_add(true));
+    g.add(&widgets::row("Import a profile", ".conf or .ovpn", Some(import.upcast_ref())));
+    widgets::keywords("vpn import profile wireguard openvpn conf ovpn file");
+
     let g = page.group("");
-    let (r, _) = widgets::nav_row(None, "VPN settings", "Connect, Tailscale, firewall", "", || window::navigate("network"));
+    let (r, _) = widgets::nav_row(None, "VPN settings", "Connect, Tailscale, the Control Center tile", "", || {
+        window::navigate("network-vpn")
+    });
     widgets::keywords("vpn settings connect tunnel tailscale network");
     g.add(&r);
 }
