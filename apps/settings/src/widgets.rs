@@ -713,6 +713,133 @@ pub fn main_scroller(root: &gtk::ScrolledWindow) -> gtk::ScrolledWindow {
     root.clone()
 }
 
+// ---------- Button glyphs ----------
+
+/// The mockup's glyph for a button's label (its `BTN_GLYPHS`, then the same guesses by
+/// word), as a `settings-glyph-<name>-symbolic` icon name's middle.
+pub fn glyph_for(label: &str) -> &'static str {
+    let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
+    let label = label.trim_end_matches('…').trim_end_matches("...").trim();
+    let exact = match label {
+        "Update" | "Download" => "download",
+        "Install" | "Import" => "install",
+        "Add" => "plus",
+        "Set up" | "Setup" | "Run" => "setup",
+        "Set" | "Check" | "Review" => "check",
+        "Browse" | "Print" | "Show" | "Preview" | "Identify" => "browse",
+        "Pair" => "pair",
+        "Link" | "Sign in" => "link",
+        "Connect" => "connect",
+        "Join" => "join",
+        "Edit" | "Format" | "Rename" | "Resize" => "edit",
+        "Manage" => "manage",
+        "Change" => "change",
+        "Choose" => "choose",
+        "Open" => "open",
+        "Save" => "save",
+        "Reset" => "reset",
+        "Delete" => "delete",
+        "Remove" | "Forget" | "Unpin" | "Stop" | "Sign out" => "remove",
+        "Disconnect" => "disconnect",
+        "Eject" | "Unmount" | "Unload" => "eject",
+        "Lock" => "lock",
+        "Sleep" => "sleep",
+        "Restart" => "restart",
+        "Refresh" => "refresh",
+        "Export" => "external",
+        "Clean" | "Empty" | "Clean up" => "trash",
+        "Back" => "back",
+        "Shut down" => "power",
+        _ => "",
+    };
+    if !exact.is_empty() {
+        return exact;
+    }
+    let l = label.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| l.contains(w));
+    if l == "add" || l.starts_with("add ") {
+        "plus"
+    } else if has(&["update", "install", "download"]) {
+        "download"
+    } else if has(&["delete", "trash", "empty", "clean"]) {
+        "delete"
+    } else if has(&["edit", "rename", "resize", "format"]) {
+        "edit"
+    } else if has(&["manage", "settings", "timing", "display", "config"]) {
+        "manage"
+    } else if has(&["browse", "open"]) {
+        "browse"
+    } else if has(&["pair", "bluetooth"]) {
+        "pair"
+    } else if has(&["sign in", "link", "hub"]) {
+        "link"
+    } else if has(&["join", "connect"]) {
+        "connect"
+    } else if has(&["forget", "remove", "unpin", "disconnect", "eject", "unmount", "sign out"]) {
+        "remove"
+    } else if has(&["choose", "folder", "import"]) {
+        "choose"
+    } else if has(&["save"]) {
+        "save"
+    } else if has(&["reset", "change", "refresh", "restart", "undo", "restore", "go back"]) {
+        "reset"
+    } else if has(&["lock"]) {
+        "lock"
+    } else if has(&["sleep", "power", "shut", "lid"]) {
+        "power"
+    } else if has(&["check", "review", "show", "preview", "identify", "run", "print", "test", "verify"]) {
+        "check"
+    } else if has(&["copy", "export", "share"]) {
+        "external"
+    } else {
+        "dot"
+    }
+}
+
+/// Give every text button under `root` its glyph (a `glyph-<name>` class style/glyphs.css
+/// draws before the label). Flat buttons stay bare, as in the mockup.
+pub fn add_glyphs(root: &gtk::Widget) {
+    fn walk(w: &gtk::Widget) {
+        if let Some(b) = w.downcast_ref::<gtk::Button>()
+            && b.has_css_class("text-button")
+            && !b.has_css_class("flat")
+        {
+            let label = b.label().map(|l| l.to_string()).unwrap_or_default();
+            let want = format!("glyph-{}", glyph_for(&label));
+            if !label.trim().is_empty() && !b.has_css_class(&want) {
+                for c in b.css_classes() {
+                    if c.starts_with("glyph-") {
+                        b.remove_css_class(&c);
+                    }
+                }
+                b.add_css_class("glyph");
+                b.add_css_class(&want);
+            }
+            return;
+        }
+        let mut c = w.first_child();
+        while let Some(child) = c {
+            walk(&child);
+            c = child.next_sibling();
+        }
+    }
+    walk(root);
+}
+
+/// [`add_glyphs`] now and a few times after, for buttons that rows fill in once their
+/// answers come.
+pub fn glyphs_soon(root: &impl IsA<gtk::Widget>) {
+    let weak = root.as_ref().downgrade();
+    for ms in [0u64, 400, 1500, 4000] {
+        let weak = weak.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
+            if let Some(w) = weak.upgrade() {
+                add_glyphs(&w);
+            }
+        });
+    }
+}
+
 // ---------- Tiles and rows that lead somewhere ----------
 
 /// The flat "Back" that starts a page opened from inside another.
@@ -818,6 +945,7 @@ pub fn subpage(title: &str, width: i32, build: impl FnOnce(&Page)) -> gtk::Windo
     card.append(&scroll);
     let page = Page::new(scroll.clone(), body.clone());
     build(&page);
+    glyphs_soon(&card);
     // A split sub-page's columns scroll on their own, so give them the room.
     if body.has_css_class("split-body") {
         scroll.set_size_request(-1, tallest);
@@ -2015,5 +2143,23 @@ pub fn set_markup_or_text(l: &gtk::Label, text: &str) {
         l.set_markup(text);
     } else {
         l.set_text(text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::glyph_for;
+
+    #[test]
+    fn buttons_get_the_mockups_glyphs() {
+        assert_eq!(glyph_for("Update"), "download");
+        assert_eq!(glyph_for("Update Everything"), "download");
+        assert_eq!(glyph_for("Add a layout…"), "plus");
+        assert_eq!(glyph_for("Set up"), "setup");
+        assert_eq!(glyph_for("Check now"), "check");
+        assert_eq!(glyph_for("Go back to this"), "reset");
+        assert_eq!(glyph_for("Disconnect"), "disconnect");
+        assert_eq!(glyph_for("Export..."), "external");
+        assert_eq!(glyph_for("Something new"), "dot");
     }
 }

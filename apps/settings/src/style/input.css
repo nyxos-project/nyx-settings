@@ -277,7 +277,7 @@ window.settings-window button.ks-add {
   min-width: 34px;
   min-height: 34px;
   border-radius: 8px;
-  font-weight: 700;
+  font-weight: 600;
   color: white;
 }
 
@@ -376,7 +376,7 @@ window.settings-window button.ks-layer.ks-on {
   min-width: 20px;
   padding: 1px 4px;
   border-radius: 6px;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.846em;
   background: alpha(black, 0.35);
   color: white;

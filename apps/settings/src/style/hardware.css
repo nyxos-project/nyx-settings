@@ -90,7 +90,7 @@ button.dsp-pick:checked image {
 }
 
 .snd-preamp-value {
-  font-weight: 600;
+  font-weight: 500;
   font-size: 0.923em;
   font-feature-settings: "tnum";
 }
@@ -144,7 +144,7 @@ window.settings-window button.snd-chip:checked {
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 0.846em;
-  font-weight: 600;
+  font-weight: 500;
   background: alpha(currentColor, 0.14);
 }
 
@@ -158,7 +158,7 @@ window.settings-window button.snd-chip:checked {
 }
 
 .pwr-left {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .pwr-using {
@@ -172,7 +172,7 @@ window.settings-window button.snd-chip:checked {
 }
 
 .pwr-fact-value {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* ---------- Printers ---------- */
@@ -199,13 +199,13 @@ window.settings-window button.snd-chip:checked {
 
 .prn-state-ok {
   color: @theme_success;
-  font-weight: 600;
+  font-weight: 500;
   font-size: 0.923em;
 }
 
 .prn-state-warn {
   color: @theme_warning;
-  font-weight: 600;
+  font-weight: 500;
   font-size: 0.923em;
 }
 
@@ -222,7 +222,7 @@ window.settings-window button.snd-chip:checked {
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 0.846em;
-  font-weight: 600;
+  font-weight: 500;
   background: alpha(currentColor, 0.14);
 }
 
@@ -232,7 +232,7 @@ window.settings-window button.snd-chip:checked {
 }
 
 .prn-fact-value {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .prn-queue-title {
@@ -262,7 +262,7 @@ window.settings-window button.prn-remove {
 .dsk-bad {
   color: @theme_danger;
   font-size: 0.846em;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .dsk-dim {
@@ -299,7 +299,7 @@ window.settings-window button.dsk-health {
 }
 
 .ext-device-name {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 1.08em;
 }
 
@@ -316,7 +316,7 @@ window.settings-window button.dsk-health {
 }
 
 .ext-reading-value {
-  font-weight: 600;
+  font-weight: 500;
   font-feature-settings: "tnum";
 }
 
@@ -346,7 +346,7 @@ window.settings-window button.dsk-health {
 
 .ext-list-value {
   font-size: 0.846em;
-  font-weight: 600;
+  font-weight: 500;
   color: @theme_dim_text;
 }
 

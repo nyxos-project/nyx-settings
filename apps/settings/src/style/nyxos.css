@@ -111,7 +111,7 @@ window.settings-window .nx-needs .settings-option.nav-row:hover {
 }
 
 .nxa-now {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 progressbar.nxa-progress {
@@ -206,7 +206,7 @@ progressbar.nxa-progress progress {
 }
 
 .nxr-fmt-value {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .nxr-fmt-was {
@@ -230,7 +230,7 @@ progressbar.nxa-progress progress {
 }
 
 .nxr-address {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* ---------- Users and Accounts: faces, people, the person picked ---------- */
@@ -247,7 +247,7 @@ progressbar.nxa-progress progress {
 
 .nxu-you .settings-option-title,
 .nxu-me-name {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .nxu-me {

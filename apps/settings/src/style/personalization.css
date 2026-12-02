@@ -85,7 +85,7 @@ window.settings-window button.ap-card {
 
 .ap-card.trying .ap-card-state {
   color: @theme_accent;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 window.settings-window button.ap-wall {
@@ -114,7 +114,7 @@ window.settings-window button.ap-wall.selected {
 }
 
 .ap-sample-text {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .ap-apply {
@@ -223,11 +223,11 @@ button.ob-position:checked .ob-position-name {
 .bar-ws.on {
   background: @theme_accent;
   color: @theme_on_accent;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .bar-clock {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .bar-text {
@@ -399,7 +399,7 @@ window.settings-window .ob-menu button.ob-remove {
 }
 
 .nb-time {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .nb-divider {
@@ -504,7 +504,7 @@ button.nb-look:checked .nb-look-name {
 }
 
 .pg-section {
-  font-weight: 600;
+  font-weight: 500;
   margin-bottom: -6px;
 }
 
@@ -516,7 +516,7 @@ button.nb-look:checked .nb-look-name {
 
 .pg-kind {
   font-size: 0.846em;
-  font-weight: 600;
+  font-weight: 500;
   padding: 1px 7px;
   border-radius: 5px;
   background: alpha(@theme_accent, 0.16);

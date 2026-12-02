@@ -26,7 +26,7 @@
 
 .cn-hm-gauge-value {
   font-size: 0.889em;
-  font-weight: 600;
+  font-weight: 500;
   font-feature-settings: "tnum";
 }
 
@@ -62,7 +62,7 @@
 }
 
 .cn-hm-storage .settings-option.cn-hm-storage-head .settings-option-title {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .cn-hm-disks {
@@ -115,7 +115,7 @@ window.settings-window .cn-hm-actions button.cn-hm-danger {
 }
 
 .cn-strong {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .cn-big {
@@ -129,7 +129,7 @@ window.settings-window .cn-hm-actions button.cn-hm-danger {
 }
 
 .cn-ring-value {
-  font-weight: 600;
+  font-weight: 500;
   font-feature-settings: "tnum";
 }
 
@@ -282,7 +282,7 @@ window.settings-window button.cn-danger {
 
 .cn-phone-clock {
   font-size: 0.769em;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .cn-phone-logo {
@@ -471,7 +471,7 @@ window.settings-window button.cn-mt-kind:hover {
 
 .cn-sh-me-name {
   font-size: 0.846em;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .cn-sh-dev-ic {

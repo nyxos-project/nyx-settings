@@ -4,7 +4,7 @@
 /* ---------- Dock ---------- */
 
 .dk-lead .settings-option-title {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .dk-stage {
@@ -38,7 +38,7 @@
 .dk-measure-text {
   color: white;
   font-size: 0.769em;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .dk-tag {
@@ -54,7 +54,7 @@
 
 .dk-tag-text {
   font-size: 0.769em;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 window.settings-window button.dk-edge {
@@ -552,7 +552,7 @@ window.settings-window .ccp-slider.ccp-teal scale > trough > highlight { backgro
 }
 
 .cc-clock {
-  font-weight: 600;
+  font-weight: 500;
   font-size: 0.846em;
 }
 
@@ -710,14 +710,14 @@ window.settings-window .ccp-slider.ccp-teal scale > trough > highlight { backgro
 .sw-thumb.on .sw-title,
 .sw-app.on .sw-title {
   color: @theme_text;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .sw-count {
   padding: 0 5px;
   border-radius: 99px;
   font-size: 0.692em;
-  font-weight: 700;
+  font-weight: 600;
   color: white;
   background: alpha(black, 0.65);
 }
@@ -752,7 +752,7 @@ window.settings-window .ccp-slider.ccp-teal scale > trough > highlight { backgro
 }
 
 .sw-readout {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* ---------- Tiling & Workspaces ---------- */
@@ -783,7 +783,7 @@ window.settings-window .ws-layouts button.picture-card {
 }
 
 .ws-strip-title {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .ws-strip-sub {
@@ -834,7 +834,7 @@ window.settings-window button.ws-link {
 }
 
 .ws-chip-n {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.846em;
   color: @theme_text;
 }
@@ -848,7 +848,7 @@ window.settings-window button.ws-link {
   min-width: 26px;
   min-height: 26px;
   border-radius: 7px;
-  font-weight: 700;
+  font-weight: 600;
   background: alpha(@theme_text, 0.08);
 }
 

@@ -328,7 +328,7 @@ window.settings-window button.page-tabs-arrow image {
 .bar-section-title,
 .home-fact-title {
   font-size: 0.846em;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.06em;
   color: @theme_text_tertiary;
 }
@@ -1001,7 +1001,7 @@ window.settings-window button.health-good {
 
 window.settings-window button.health-bad {
   color: @theme_danger;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .part-panel {

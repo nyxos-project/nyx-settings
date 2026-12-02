@@ -27,7 +27,7 @@
 }
 
 .nx2-sub {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .nx2-dim {
@@ -140,7 +140,7 @@ window.settings-window button.nx2-link.armed {
 }
 
 .nx2-fact-value {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* A larger tile: an app's own picture stand-in, the Updates badge. */
@@ -300,7 +300,7 @@ window.settings-window button.nx2-bt-swatch:checked .nx2-bt-swatch-name {
 
 .nx2-upd-count {
   font-size: 0.769em;
-  font-weight: 700;
+  font-weight: 600;
   min-width: 18px;
   min-height: 18px;
   padding: 0 4px;

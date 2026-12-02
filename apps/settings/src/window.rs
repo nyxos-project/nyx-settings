@@ -1264,6 +1264,9 @@ pub fn navigate(id: &str) {
     };
     let Some(id) = resolved else { return };
     ensure_built(id);
+    if let Some(root) = ui.borrow().pages.get(id) {
+        widgets::glyphs_soon(root);
+    }
     let previous = ui.borrow().current;
     if !previous.is_empty() && previous != id && !NO_HISTORY.with(|n| n.get()) {
         BACK.with(|h| {
