@@ -354,7 +354,7 @@ pub fn build(page: &Page) {
     );
 
     // The ways to sign in.
-    let ways = page.group("Ways to sign in");
+    let ways = page.plain_group("Ways to sign in");
     let ways_h = widgets::vbox(0);
     ways_h.append(&widgets::label("Checking this computer…", "dim"));
     ways.add(&ways_h);
@@ -463,6 +463,7 @@ pub fn build(page: &Page) {
         pill_row(&r, "On", "ok");
         widgets::keywords("password");
         ways_h.append(&r);
+        auth_cards(&ways_h);
 
         let n_ssh = s["ssh_keys"].as_array().map_or(0, Vec::len);
         ssh_count.set_text(&n_ssh.to_string());
@@ -484,6 +485,67 @@ pub fn build(page: &Page) {
             foot.set_text("Login: autologin is on, so this screen only appears after you log out.");
         }
     });
+}
+
+/// The ways to sign in as the mockup's cards, two to a line: each row turned on its
+/// side (its icon, name and state, then its buttons), with the accent rim when it's on.
+/// Rows that aren't a way (Hands-free, Finish installing) stay rows under them.
+fn auth_cards(h: &gtk::Box) {
+    let grid = gtk::Grid::new();
+    grid.set_column_homogeneous(true);
+    grid.set_column_spacing(8);
+    grid.set_row_spacing(8);
+    let ways = ["Face", "Fingerprint", "Security keys", "Password"];
+    let mut rest = Vec::new();
+    let mut n = 0;
+    let mut c = h.first_child();
+    while let Some(row) = c {
+        c = row.next_sibling();
+        let title = row_title(&row);
+        let Some(r) = row.clone().downcast::<gtk::Box>().ok().filter(|_| ways.iter().any(|w| title.as_deref() == Some(*w))) else {
+            rest.push(row);
+            continue;
+        };
+        h.remove(&r);
+        r.set_orientation(gtk::Orientation::Vertical);
+        r.set_spacing(8);
+        r.set_valign(gtk::Align::Fill);
+        r.add_css_class("auth-card");
+        let ready = descendant_with(r.upcast_ref(), "acc-pill").is_some_and(|p| p.has_css_class("ok"));
+        r.add_css_class(if ready { "ready" } else { "missing" });
+        let mut k = r.first_child();
+        while let Some(part) = k {
+            k = part.next_sibling();
+            if part.has_css_class("row-tile") {
+                part.set_visible(true);
+                part.add_css_class("auth-icon");
+                part.set_halign(gtk::Align::Start);
+            } else if !part.has_css_class("row-text") {
+                part.set_halign(gtk::Align::Start);
+                part.set_vexpand(true);
+                part.set_valign(gtk::Align::End);
+            }
+        }
+        grid.attach(&r, n % 2, n / 2, 1, 1);
+        n += 1;
+    }
+    for row in &rest {
+        h.remove(row);
+    }
+    h.append(&grid);
+    for row in rest {
+        row.set_margin_top(8);
+        h.append(&row);
+    }
+}
+
+fn row_title(row: &gtk::Widget) -> Option<String> {
+    descendant_with(row, "settings-option-title").and_downcast::<gtk::Label>().map(|l| l.text().to_string())
+}
+
+fn descendant_with(w: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
+    std::iter::successors(w.first_child(), |c| c.next_sibling())
+        .find_map(|c| if c.has_css_class(class) { Some(c) } else { descendant_with(&c, class) })
 }
 
 /// The table: a column per way, a row per place, a tick where that way works there.
