@@ -660,12 +660,46 @@ pub fn services(page: &Page) {
         picked: Cell::new(0),
     });
 
-    // The switchboard: a tile for each service, which opens it in the preview.
-    let note = head_note("Default is what NyxOS chooses");
-    let g = head_group(page, "System services", &[note.upcast_ref()], false);
-    let grid = gtk::Grid::new();
+    // The mockup's filter: which to show, and a search.
+    let g = page.group("Filter");
+    let shown: Rc<RefCell<(String, String)>> = Rc::new(RefCell::new(("all".into(), String::new())));
+    let grid = gtk::FlowBox::new();
+    let refilter = {
+        let grid = grid.clone();
+        move || grid.invalidate_filter()
+    };
+    let seg = {
+        let (shown, refilter) = (shown.clone(), refilter.clone());
+        widgets::segmented(
+            &[("all".to_string(), "All".to_string()), ("on".to_string(), "On".to_string()), ("off".to_string(), "Off".to_string())],
+            "all",
+            move |v| {
+                shown.borrow_mut().0 = v;
+                refilter();
+            },
+        )
+    };
+    g.add(&widgets::row("Show", "", Some(seg.upcast_ref())));
+    let find = gtk::SearchEntry::new();
+    find.set_placeholder_text(Some("Find a service"));
+    {
+        let (shown, refilter) = (shown.clone(), refilter.clone());
+        find.connect_search_changed(move |e| {
+            shown.borrow_mut().1 = e.text().to_lowercase();
+            refilter();
+        });
+    }
+    g.add(&widgets::row("Search", "", Some(find.upcast_ref())));
+    widgets::keywords("filter search services on off");
+
+    // The switchboard: a tile for each service, three to a line, which opens it in the
+    // preview. Default is what NyxOS chooses.
+    let g = page.group("Services");
     grid.add_css_class("nx2-svc-grid");
-    grid.set_column_homogeneous(true);
+    grid.set_selection_mode(gtk::SelectionMode::None);
+    grid.set_homogeneous(true);
+    grid.set_min_children_per_line(3);
+    grid.set_max_children_per_line(3);
     grid.set_row_spacing(8);
     grid.set_column_spacing(8);
     let mut first: Option<gtk::ToggleButton> = None;
@@ -700,7 +734,22 @@ pub fn services(page: &Page) {
             }
         });
         svc.show_state();
-        grid.attach(&b, (i % 2) as i32, (i / 2) as i32, 1, 1);
+        grid.insert(&b, -1);
+    }
+    {
+        let (c, shown) = (c.clone(), shown.clone());
+        grid.set_filter_func(move |child| {
+            let i = child.index() as usize;
+            let Some(svc) = c.list.get(i) else { return true };
+            let (which, q) = &*shown.borrow();
+            let state = match which.as_str() {
+                "on" => svc.on_now() == Some(true),
+                "off" => svc.on_now() != Some(true),
+                _ => true,
+            };
+            let name = if svc.info.short.is_empty() { svc.what } else { svc.info.short };
+            state && (q.is_empty() || name.to_lowercase().contains(q.as_str()) || svc.name.contains(q.as_str()))
+        });
     }
     let holder = widgets::stacked_row("", "", grid.upcast_ref());
     holder.add_css_class("bare");
@@ -1060,7 +1109,162 @@ struct Software {
     which: Cell<usize>,
 }
 
+thread_local! {
+    /// Software's installed-apps view, and which list it opened on (0 yours, 1 everyone's).
+    static BROWSE: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+fn browse(which: Option<usize>) {
+    BROWSE.with(|b| b.set(which));
+    window::rebuild("software");
+}
+
+/// Apps & Defaults › Software: the mockup's overview (updates, the two kinds of software,
+/// the Store, Flatpak, what was updated lately), and the installed apps a level down.
 pub fn software(page: &Page) {
+    match BROWSE.with(Cell::get) {
+        Some(which) => installed_apps(page, which),
+        None => software_overview(page),
+    }
+}
+
+/// "Yesterday", "3 days ago".
+fn ago(secs: i64) -> String {
+    let now = glib::DateTime::now_local().map(|d| d.to_unix()).unwrap_or(secs);
+    match (now - secs).max(0) / 86_400 {
+        0 => "Today".into(),
+        1 => "Yesterday".into(),
+        n if n < 14 => format!("{n} days ago"),
+        n => format!("{} weeks ago", n / 7),
+    }
+}
+
+fn software_overview(page: &Page) {
+    let s = nyxos::settings();
+    let installed: Installed = cmd::read(&["nyx-system", "catalog", "installed", "--json"])
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let everyone = installed.movable.len() + s.packages.len() + s.nyx_apps.len();
+
+    // The preview: what's waiting in the Store, then where apps come from.
+    let pv = page.split();
+    pv.head("Store", "", &[]);
+    let column = preview_column(&pv);
+    column.set_vexpand(true);
+    column.set_valign(gtk::Align::Center);
+    let big = crate::kit::consequence("Checking for updates…");
+    column.append(&big);
+    let waiting_card = crate::kit::rich_card();
+    column.append(&waiting_card);
+    let open_store = || {
+        let _ = std::process::Command::new("nyx-store").spawn();
+    };
+    let (store_row, _) = crate::kit::rich_row("Store", "Browse apps for you or everyone", "Open", None);
+    let click = gtk::GestureClick::new();
+    click.connect_released(move |_, _, _, _| open_store());
+    store_row.add_controller(click);
+    store_row.set_cursor_from_name(Some("pointer"));
+    let store_card = crate::kit::rich_card();
+    store_card.append(&store_row);
+    column.append(&store_card);
+    pv.foot("dialog-information-symbolic", "Other accounts on this computer install their own.");
+
+    let g = page.group("");
+    let update = gtk::Button::with_label("Update");
+    update.connect_clicked(|_| super::updates::update(&[], "Updating everything. This can take a while."));
+    let up_row = widgets::row("Updates", "Checking…", Some(update.upcast_ref()));
+    widgets::keywords("update upgrade new versions waiting");
+    g.add(&up_row);
+    // The description is the second label in the row's text.
+    let up_desc = up_row.first_child().and_then(|t| t.last_child()).and_downcast::<gtk::Label>();
+    {
+        let update = update.clone();
+        let waiting_card = waiting_card.clone();
+        super::updates::waiting(move |r| {
+            let Some((list, checked)) = r else {
+                big.set_text("Updates couldn't be checked");
+                if let Some(d) = &up_desc {
+                    d.set_text("Not checked");
+                }
+                return;
+            };
+            let n = list.len();
+            let now = glib::DateTime::now_local().map(|d| d.to_unix()).unwrap_or(checked);
+            let when = if checked <= 0 || now - checked < 3600 { "just now".to_string() } else { ago(checked).to_lowercase() };
+            big.set_text(&match n {
+                0 => format!("Up to date · checked {when}."),
+                1 => format!("1 update waiting · checked {when}."),
+                n => format!("{n} updates waiting · checked {when}."),
+            });
+            if let Some(d) = &up_desc {
+                d.set_text(&if n == 0 { "Up to date".to_string() } else { format!("{n} waiting") });
+            }
+            if n > 0 {
+                update.add_css_class("suggested-action");
+            }
+            for (name, kind) in list.iter().take(5) {
+                let kind = match kind.as_str() {
+                    "system" => "System",
+                    "applications" => "App",
+                    "developer-tools" => "Developer tool",
+                    "firmware" => "Firmware",
+                    other => other,
+                };
+                waiting_card.append(&crate::kit::rich_row(name, kind, "Update", None).0);
+            }
+            waiting_card.set_visible(n > 0);
+        });
+    }
+    let browse_button = |which: usize| {
+        let b = gtk::Button::with_label("Browse");
+        b.connect_clicked(move |_| browse(Some(which)));
+        b
+    };
+    let r = widgets::row("For you", &format!("Your account · {}", installed.for_you.len()), Some(browse_button(0).upcast_ref()));
+    widgets::keywords("installed my apps profile remove uninstall yours");
+    g.add(&r);
+    let r = widgets::row("For everyone", &format!("System-wide · {everyone}"), Some(browse_button(1).upcast_ref()));
+    widgets::keywords("move my account per user everyone system wide nixpkgs");
+    g.add(&r);
+    let open = gtk::Button::with_label("Open");
+    open.connect_clicked(move |_| open_store());
+    g.add(&widgets::row("Open Store", "", Some(open.upcast_ref())));
+    widgets::keywords("nyx store install apps catalog flathub nixpkgs welcome");
+    let manage = gtk::Button::with_label("Manage");
+    manage.connect_clicked(|_| browse(Some(0)));
+    g.add(&widgets::row("Installed apps", "", Some(manage.upcast_ref())));
+    widgets::keywords("installed apps remove uninstall manage");
+    let unfree = gtk::Label::new(Some(&match s.unfree.len() {
+        0 => "None".to_string(),
+        n => format!("{n} accepted"),
+    }));
+    unfree.add_css_class("dim");
+    let r = widgets::row("Unfree software", "Accepted one app at a time", Some(unfree.upcast_ref()));
+    r.set_tooltip_text(Some("Installing an app with an unfree license asks first, and accepts it for that app only."));
+    widgets::keywords("unfree license nonfree proprietary allow");
+    g.add(&r);
+    let flatpak = s.services.get("flatpak").copied().unwrap_or(cmd::present("flatpak"));
+    let (r, _) = widgets::nav_row(None, "Flatpak", "Optional", if flatpak { "On" } else { "Off" }, || {
+        window::navigate("services")
+    });
+    widgets::keywords("flatpak flathub sandbox");
+    g.add(&r);
+
+    // The latest of each kind of update (automatic ones look alike).
+    let mut recent = super::updates::recent(8);
+    let mut seen = std::collections::HashSet::new();
+    recent.retain(|(what, _)| seen.insert(what.clone()));
+    if !recent.is_empty() {
+        let g = page.group("Recently updated");
+        for (what, when) in recent.into_iter().take(3) {
+            g.add(&widgets::row(&what, &ago(when), None));
+        }
+    }
+}
+
+fn installed_apps(page: &Page, start: usize) {
+    page.back_to(|| browse(None));
     let s = nyxos::settings();
     let installed: Installed = cmd::read(&["nyx-system", "catalog", "installed", "--json"])
         .ok()
@@ -1206,7 +1410,7 @@ pub fn software(page: &Page) {
             ("mine".to_string(), format!("For you · {}", sw.lists[0].len())),
             ("all".to_string(), format!("For everyone · {}", sw.lists[1].len())),
         ],
-        "mine",
+        if start == 1 { "all" } else { "mine" },
         move |v| {
             let which = usize::from(v == "all");
             ls[0].set_visible(which == 0);
@@ -1267,7 +1471,7 @@ pub fn software(page: &Page) {
         } else {
             "move my account per user everyone system wide reset nixpkgs"
         });
-        list.set_visible(which == 0);
+        list.set_visible(which == start);
         g.add(list);
     }
     {
@@ -1293,7 +1497,8 @@ pub fn software(page: &Page) {
     ));
     widgets::keywords("nyx store install apps catalog flathub nixpkgs welcome");
 
-    show_item(&sw, 0, (!sw.lists[0].is_empty()).then_some(0));
+    sw.which.set(start);
+    show_item(&sw, start, (!sw.lists[start].is_empty()).then_some(0));
 }
 
 /// The picked app's card, or what the list is for when it's empty.
@@ -1855,7 +2060,9 @@ pub fn boot(page: &Page) {
     // The boot screen: a swatch for each theme.
     let changed_boot = pill("Changed", "accent");
     changed_boot.set_visible(false);
-    let g = head_group(page, "Boot screen", &[changed_boot.upcast_ref()], true);
+    // The mockup's one list: the boot and sign-in looks, the logo, hibernation and the
+    // earlier generations. The boot screen's swatches open from its Choose.
+    let g = page.group("");
     let grid = gtk::Grid::new();
     grid.add_css_class("nx2-bt-swatches");
     grid.set_column_homogeneous(true);
@@ -1925,15 +2132,31 @@ pub fn boot(page: &Page) {
         });
         picker.append(&more);
     }
-    let holder = widgets::stacked_row("", "", picker.upcast_ref());
-    holder.add_css_class("nx2-bt-pick");
+    picker.add_css_class("nx2-bt-pick");
+    picker.set_size_request(420, -1);
+    let choose = gtk::Button::with_label("Choose");
+    let popover = gtk::Popover::new();
+    popover.set_child(Some(&picker));
+    popover.set_parent(&choose);
+    {
+        let pop = popover.clone();
+        choose.connect_clicked(move |_| pop.popup());
+    }
+    choose.connect_destroy(move |_| popover.unparent());
+    let end = widgets::hbox(8);
+    end.append(&changed_boot);
+    end.append(&choose);
+    let current = if now_boot.is_empty() {
+        "Same as the system".to_string()
+    } else {
+        b.looks.iter().find(|l| l.id == now_boot).map_or(now_boot.clone(), |l| l.name.clone())
+    };
+    g.add(&widgets::row("Boot theme", &current, Some(end.upcast_ref())));
     widgets::keywords("boot screen plymouth splash theme look");
-    g.add(&holder);
 
     // The sign-in screen's look.
     let changed_login = pill("Changed", "accent");
     changed_login.set_visible(false);
-    let g = head_group(page, "Sign-in screen", &[changed_login.upcast_ref()], true);
     let mut themes = vec![("".to_string(), "Same as the system".to_string())];
     themes.extend(b.looks.iter().map(|l| (l.id.clone(), l.name.clone())));
     let dd = widgets::dropdown(&themes, &now_login);
@@ -1952,11 +2175,15 @@ pub fn boot(page: &Page) {
             stage.queue_draw();
         });
     }
-    g.add(&widgets::icon_row("avatar-default-symbolic", "Look", "Follows the system unless set", Some(dd.upcast_ref())));
+    let end = widgets::hbox(8);
+    end.append(&changed_login);
+    end.append(&dd);
+    let r = widgets::row("Login theme", "", Some(end.upcast_ref()));
+    r.set_tooltip_text(Some("The sign-in screen follows the system unless set"));
+    g.add(&r);
     widgets::keywords("sign-in screen greeter login theme look");
 
     // The logo, on both screens.
-    let g = page.group("System logo");
     let stage_logo = {
         let (b, staged, stage, show) = (b.clone(), staged.clone(), stage.clone(), show.clone());
         Rc::new(move |change: Option<Change>| {
@@ -1990,20 +2217,25 @@ pub fn boot(page: &Page) {
     };
     let r = crate::sections::themes::system_logo_row(s.logo.as_ref(), stage_logo);
     if let Some(d) = description_of(r.upcast_ref()) {
-        d.set_text("On both screens, and in apps");
+        d.set_text("");
+        d.set_visible(false);
     }
     r.set_tooltip_text(Some("An SVG drawn in currentColor takes each theme's colour; a PNG is shown as it is."));
     widgets::keywords("logo brand mark emblem picture svg png boot sign-in");
     g.add(&r);
 
-    let g = page.group("");
-    gap(&g);
+    // Hibernation is set where sleep is: Power's lid and sleep.
+    let hibernate = s.power.hibernate_delay.is_some() || s.power.login.values().any(|a| a.contains("hibernate"));
+    let (r, _) = widgets::nav_row(None, "Hibernation", "", if hibernate { "On" } else { "Off" }, || window::navigate("power"));
+    r.set_tooltip_text(Some("Set with sleep and the lid, under Power"));
+    widgets::keywords("hibernate hibernation suspend sleep");
+    g.add(&r);
     let n = b.generations.len();
     let (r, _) = widgets::nav_row(
-        Some("document-open-recent-symbolic"),
+        None,
         "Earlier generations",
-        &if n > 0 { format!("{n} in the boot menu") } else { "The boot menu lists the system's earlier generations".into() },
-        "Updates",
+        "On Updates → History",
+        &if n > 0 { n.to_string() } else { String::new() },
         || window::navigate("updates"),
     );
     widgets::keywords("recovery earlier generations boot menu rollback");
@@ -2014,10 +2246,9 @@ pub fn boot(page: &Page) {
 /// The Network page's firewall: on or off, and the ports opened through Settings.
 pub fn firewall(page: &Page) {
     let s = nyxos::settings();
-    let g = page.collapsible("Firewall", false);
-    g.note("Other computers can only reach the ports you allow here, and the ones services you turn on need (like remote login). Changes are system settings, applied with a rebuild.");
+    let g = page.group("Firewall");
     let on = cmd::output(&["systemctl", "is-active", "firewall.service"]).is_some_and(|x| x == "active");
-    let (r, _) = widgets::switch_row("Block incoming connections", "NyxOS's firewall.", on, move |now| {
+    let (r, _) = widgets::switch_row("Firewall", "Default deny inbound", on, move |now| {
         if now != on {
             nyxos::apply(
                 vec![Change::Firewall { enabled: Some(now) }],
@@ -2029,6 +2260,18 @@ pub fn firewall(page: &Page) {
     tag_system(&r);
     widgets::keywords("firewall block ports security");
     g.add(&r);
+    let open = s.firewall.tcp.len() + s.firewall.udp.len();
+    let (r, _) = widgets::nav_row(None, "Firewall rules", "Allow a port", &if open == 0 { String::new() } else { open.to_string() }, || {
+        widgets::subpage("Firewall rules", 560, firewall_rules);
+    });
+    widgets::keywords("firewall rules open port allow");
+    g.add(&r);
+}
+
+/// The ports the firewall lets in, each closable, and allowing another.
+fn firewall_rules(page: &Page) {
+    let s = nyxos::settings();
+    let rules = page.group("Allowed in");
     for (protocol, ports) in [("tcp", &s.firewall.tcp), ("udp", &s.firewall.udp)] {
         for port in ports.iter().copied() {
             let remove = widgets::confirm_button("Remove", "Close this port?", move |b| {
@@ -2036,7 +2279,7 @@ pub fn firewall(page: &Page) {
                 let change = Change::FirewallPort { port, protocol: protocol.into(), open: false };
                 nyxos::apply(vec![change], "Port closed", |_| window::rebuild("network"));
             });
-            g.add(&widgets::row(&format!("{port}/{protocol}"), "Allowed in", Some(remove.upcast_ref())));
+            rules.add(&widgets::row(&format!("{port}/{protocol}"), "Allowed in", Some(remove.upcast_ref())));
         }
     }
     let (r, _) = widgets::entry_row(
@@ -2064,7 +2307,7 @@ pub fn firewall(page: &Page) {
     );
     tag_system(&r);
     widgets::keywords("open port allow rule");
-    g.add(&r);
+    rules.add(&r);
 }
 
 /// Disks' Clean up on NyxOS: old generations and the packages only they used, and old
@@ -2073,20 +2316,26 @@ pub fn cleanup_rows(g: &widgets::Group) {
     const DAYS: u32 = 14;
     let cutoff = gtk::glib::DateTime::now_local().map(|d| d.to_unix()).unwrap_or(0) - i64::from(DAYS) * 86400;
     let old = nyxos::generations().iter().filter(|x| !x.current && x.created < cutoff).count();
-    let desc = format!(
-        "Removes generations older than two weeks ({old} now; never the one running) and the packages only they used. The boot menu keeps the rest."
+    let kept = nyxos::generations().len().saturating_sub(old);
+    let (r, b) = widgets::button_row(
+        "Old system generations",
+        &format!("{kept} kept · {old} older than two weeks"),
+        "Clean",
+        |b| {
+            b.set_sensitive(false);
+            nyxos::clean(DAYS, |_| window::rebuild_if_built("disks"));
+        },
     );
-    let (r, b) = widgets::button_row("Old generations and unused packages", &desc, "Clean", |b| {
-        b.set_sensitive(false);
-        nyxos::clean(DAYS, |_| window::rebuild_if_built("disks"));
-    });
-    b.set_sensitive(!nyxos::busy());
+    r.set_tooltip_text(Some(
+        "Removes generations older than two weeks (never the one running) and the packages only they used. The boot menu keeps the rest.",
+    ));
+    b.set_sensitive(!nyxos::busy() && old > 0);
     widgets::keywords("garbage collect nix store generations old space free");
     g.add(&r);
     crate::sections::cleanup::cleanup_row(
         g,
         "Old system logs",
-        "Keeps the newest 200 MB of the system journal.",
+        "Journal|Keeps the newest 200 MB of the system journal.",
         || crate::backend::cleanup::journal_extra(200 << 20),
         |b| {
             nyxos::clean_logs(200, move |ok| {

@@ -602,7 +602,7 @@ pub fn build_dock(page: &Page) {
     let r = widgets::icon_row(
         "user-desktop-symbolic",
         "Use Nyx Dock",
-        "Instead of Omarchy's, now and at sign-in.",
+        "Now and at sign-in",
         Some(sw.upcast_ref()),
     );
     r.add_css_class("dk-lead");
@@ -843,8 +843,8 @@ pub fn build_dock(page: &Page) {
         "Nothing moves when Reduce motion is on. Right-click the dock for these settings too, a folder for how it opens, and an app for its card.",
     );
 
-    // ---- The controls.
-    let g = page.group("Where it sits");
+    // ---- The controls: the mockup's one Dock group, then what's pinned.
+    let g = page.group("Dock");
     let edge_row_holder = widgets::hbox(6);
     let edge_row = widgets::row("Edge", edge_name(&look.borrow().edge), Some(edge_row_holder.upcast_ref()));
     let edge_desc = row_desc(&edge_row);
@@ -904,7 +904,6 @@ pub fn build_dock(page: &Page) {
     g.add(&r);
     widgets::keywords("running apps monitor screen every each");
 
-    let g = page.group("Hiding");
     let hide_row_holder = widgets::hbox(0);
     let hide_row = widgets::row("Hide", hide_desc(&look.borrow().hide), Some(hide_row_holder.upcast_ref()));
     let hide_desc_label = row_desc(&hide_row);
@@ -924,11 +923,40 @@ pub fn build_dock(page: &Page) {
     g.add(&hide_row);
     widgets::keywords("autohide hide smart automatically never");
     let (r, _) =
-        widgets::switch_row("Window previews", "Rest the pointer on an app to see its windows.", b("previews", true), |on| {
-            set_dock("previews", toml::Value::Boolean(on))
-        });
+        widgets::switch_row("Window previews", "", b("previews", true), |on| set_dock("previews", toml::Value::Boolean(on)));
     g.add(&r);
     widgets::keywords("previews thumbnails hover");
+
+    // Pinned: each app with Unpin; pinning is the dock's own (right-click an app there).
+    let g = page.group("Pinned");
+    let pinned_ids: Vec<String> = t
+        .get("pinned")
+        .and_then(|v| v.as_array())
+        .map(|l| l.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    if pinned_ids.is_empty() {
+        g.add(&widgets::row("Nothing pinned", "Right-click an app in the dock to pin it", None));
+    }
+    for id in &pinned_ids {
+        let name = gio::AppInfo::all()
+            .into_iter()
+            .find(|a| a.id().is_some_and(|x| x.trim_end_matches(".desktop").eq_ignore_ascii_case(id)))
+            .map(|a| a.name().to_string())
+            .unwrap_or_else(|| id.clone());
+        let unpin = gtk::Button::with_label("Unpin");
+        let (id2, all) = (id.clone(), pinned_ids.clone());
+        unpin.connect_clicked(move |_| {
+            let keep: Vec<toml::Value> = all.iter().filter(|x| **x != id2).map(|x| toml::Value::String(x.clone())).collect();
+            set_dock("pinned", toml::Value::Array(keep));
+            glib::timeout_add_local_once(std::time::Duration::from_millis(300), || window::rebuild("dock"));
+        });
+        let r = widgets::row(&name, "", Some(unpin.upcast_ref()));
+        let icon = gtk::Image::from_gicon(&app_icon(&icons, id));
+        icon.set_pixel_size(24);
+        r.prepend(&icon);
+        g.add(&r);
+    }
+    widgets::keywords("pinned pin unpin apps favourites");
 
     let g = page.plain_group("In the dock");
     let grid = gtk::Grid::new();
@@ -2279,7 +2307,7 @@ pub fn build_notifications(page: &Page) {
     if nyx {
         let (s2, sv, wt, fp, seg) = (state.clone(), save.clone(), with_text.clone(), fill_pops.clone(), text_seg.clone());
         let (r, _) =
-            widgets::switch_row("Show text in pop-ups", "Off: only the app and the title.", with_text.get(), move |on| {
+            widgets::switch_row("Show text in pop-ups", "", with_text.get(), move |on| {
                 s2.borrow_mut()["hide_popup_text"] = (!on).into();
                 sv();
                 wt.set(on);
@@ -2323,7 +2351,7 @@ pub fn build_notifications(page: &Page) {
     let times = widgets::hbox(6);
     times.set_sensitive(sched_on);
     let (s2, sv, t2, dn) = (state.clone(), save.clone(), times.clone(), describe_night.clone());
-    let (r, _) = widgets::switch_row("Every night", "Critical alerts and sign-in codes still show.", sched_on, move |on| {
+    let (r, _) = widgets::switch_row("Every night", "Critical alerts still show", sched_on, move |on| {
         s2.borrow_mut()["schedule"]["enabled"] = on.into();
         t2.set_sensitive(on);
         sv();

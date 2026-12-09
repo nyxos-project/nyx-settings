@@ -1,5 +1,5 @@
 //! Native Online Accounts preview. Credentials never enter argv or D-Bus payloads.
-use super::accounts::{Link, add_row, clear, clickable, facts, head, linked, roomy, title_end};
+use super::accounts::{Link, clear, clickable, facts, head, linked, roomy};
 use crate::{
     cmd,
     widgets::{self, Page},
@@ -137,11 +137,19 @@ thread_local! {
 pub fn build_with_preview(page: &Page, pv: &widgets::Preview) {
     let shown = roomy(pv);
     let foot = pv.foot("dialog-information-symbolic", "");
-    let group = page.group("Accounts");
-    title_end(&group, &widgets::label("Mail, calendars, contacts and files", "dim"));
-    let holder = widgets::vbox(0);
+    let group = page.plain_group("Connected");
+    let holder = widgets::vbox(8);
+    holder.add_css_class("device-list");
     holder.append(&widgets::label("Looking for accounts…", "dim"));
     group.add(&holder);
+    // Adding one: the mockup's four, the last opening every provider on the right.
+    let adding = page.plain_group("Add an account");
+    let add_grid = gtk::Grid::new();
+    add_grid.set_column_homogeneous(true);
+    add_grid.set_column_spacing(8);
+    add_grid.set_row_spacing(8);
+    adding.add(&add_grid);
+    widgets::keywords("add connect sign in google microsoft fastmail nextcloud zoho imap webdav oauth icloud apple email");
     let initial = watch(&holder);
     cmd::background(
         || Client::connect()?.list(),
@@ -195,20 +203,52 @@ pub fn build_with_preview(page: &Page, pv: &widgets::Preview) {
                 })
             };
             *render.borrow_mut() = Some(f.clone());
+            if accounts.is_empty() {
+                holder.append(&widgets::row("No accounts yet", "Add one below.", None));
+            }
             for account in accounts.iter() {
                 let row = list_row(account);
                 let (f, id) = (f.clone(), account.id.clone());
-                clickable(&row, move || f(Some(id.clone())));
+                clickable(&row, {
+                    let (f, id) = (f.clone(), id.clone());
+                    move || f(Some(id.clone()))
+                });
+                let manage = gtk::Button::with_label("Manage");
+                manage.set_valign(gtk::Align::Center);
+                manage.connect_clicked(move |_| f(Some(id.clone())));
+                row.append(&manage);
                 rows.borrow_mut().push((Some(account.id.clone()), row.clone()));
                 holder.append(&row);
             }
-            let add = {
+            for (i, (provider, name, about)) in [
+                (Some("microsoft_personal"), "Microsoft", "Mail & OneDrive"),
+                (Some("webdav"), "Apple", "iCloud"),
+                (Some("imap_smtp"), "Email", "IMAP / SMTP"),
+                (None, "Other", "Browse providers"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let b = gtk::Button::new();
+                b.add_css_class("choice-card");
+                let col = widgets::vbox(2);
+                let logo = match provider {
+                    Some(p) => super::account_icons::image(super::account_icons::logo_for_provider(p), 22).upcast::<gtk::Widget>(),
+                    None => gtk::Image::from_icon_name("list-add-symbolic").upcast(),
+                };
+                logo.set_halign(gtk::Align::Start);
+                logo.set_margin_bottom(8);
+                col.append(&logo);
+                col.append(&widgets::label(name, "choice-name"));
+                col.append(&widgets::label(about, "choice-about"));
+                b.set_child(Some(&col));
                 let f = f.clone();
-                add_row("Add an account", move || f(None))
-            };
-            widgets::keywords("add connect sign in google microsoft fastmail nextcloud zoho imap webdav oauth");
-            rows.borrow_mut().push((None, add.clone()));
-            holder.append(&add);
+                b.connect_clicked(move |_| match provider {
+                    Some(p) => setup_account(p),
+                    None => f(None),
+                });
+                add_grid.attach(&b, (i % 2) as i32, (i / 2) as i32, 1, 1);
+            }
             let chosen = if on_list() {
                 SELECTED
                     .with(|s| s.borrow().clone())
@@ -233,6 +273,7 @@ fn list_row(account: &Account) -> gtk::Box {
     };
     let row = widgets::row(title, &gtk::glib::markup_escape_text(&desc), None);
     row.add_css_class("account-row");
+    row.add_css_class("device-card");
     row.add_css_class("with-tile");
     row.prepend(&super::account_icons::image(super::account_icons::logo_for_provider(&account.provider), 32));
     row.append(&status_line(account));

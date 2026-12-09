@@ -60,27 +60,25 @@ struct PageHead {
 fn page_head() -> PageHead {
     let root = widgets::vbox(0);
     root.add_css_class("page-head");
-    let top = widgets::hbox(8);
+    // The section over the name, the name with its config files at the end of its line,
+    // then what the page is for.
     let kicker = widgets::label("", "page-kicker");
-    kicker.set_hexpand(true);
-    kicker.set_valign(gtk::Align::Center);
-    top.append(&kicker);
-    let edit = widgets::hbox(0);
-    top.append(&edit);
-    root.append(&top);
+    root.append(&kicker);
     let line = widgets::hbox(12);
     line.add_css_class("page-head-line");
     let title = widgets::label("", "page-head-title");
-    title.set_valign(gtk::Align::BaselineCenter);
+    title.set_hexpand(true);
+    title.set_valign(gtk::Align::Center);
     line.append(&title);
-    let about = widgets::label("", "page-head-about");
-    about.set_valign(gtk::Align::BaselineCenter);
-    about.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    // Its width is what's left beside the name; a long one doesn't widen the window.
-    about.set_max_width_chars(1);
-    about.set_hexpand(true);
-    line.append(&about);
+    let edit = widgets::hbox(0);
+    edit.set_valign(gtk::Align::Center);
+    line.append(&edit);
     root.append(&line);
+    let about = widgets::label("", "page-head-about");
+    about.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    // A long one doesn't widen the window.
+    about.set_max_width_chars(1);
+    root.append(&about);
     let tabs = widgets::hbox(18);
     tabs.add_css_class("page-tabs");
     let tabs_scroll = gtk::ScrolledWindow::builder()
@@ -271,7 +269,7 @@ pub fn present(app: &gtk::Application, section: Option<&str>) {
 fn build(app: &gtk::Application) {
     crate::capability::start();
     let window =
-        gtk::ApplicationWindow::builder().application(app).title("Settings").default_width(1120).default_height(800).build();
+        gtk::ApplicationWindow::builder().application(app).title("Settings").default_width(1440).default_height(920).build();
     window.add_css_class("settings-window");
     // No client-side titlebar: Hyprland manages the window.
     window.set_titlebar(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
@@ -319,10 +317,22 @@ fn build(app: &gtk::Application) {
     let collapse_button = widgets::bar_button("sidebar-show-symbolic", "Collapse the sidebar (Ctrl+B)");
     collapse_button.connect_clicked(|_| toggle_sidebar());
     header.start.append(&collapse_button);
+    // The mockup's header has only the brand and the search; Ctrl+B still collapses.
+    collapse_button.set_visible(false);
+    // The brand: the app's icon becomes a small square in the accent (style.css), its
+    // name small capitals.
+    if let Some(left) = header.start.parent() {
+        if let Some(icon) = left.first_child() {
+            icon.set_valign(gtk::Align::Center);
+        }
+        if let Some(name) = left.first_child().and_then(|i| i.next_sibling()).and_downcast::<gtk::Label>() {
+            name.set_text("SETTINGS");
+        }
+    }
     let search = gtk::SearchEntry::new();
-    search.set_placeholder_text(Some("Search all settings  (Ctrl+F)"));
+    search.set_placeholder_text(Some("Search all settings (Ctrl+F)"));
     search.add_css_class("bar-search");
-    search.set_width_chars(34);
+    search.set_width_chars(46);
     header.center.append(&search);
 
     let frame = nyx_ui::frame::AppFrame::new(&header.root);
@@ -391,7 +401,12 @@ fn build(app: &gtk::Application) {
     arrows.set_propagation_phase(gtk::PropagationPhase::Capture);
     search.add_controller(arrows);
     search.set_tooltip_text(Some("Up and Down go through the results; Enter goes to the one shown"));
-    search.connect_activate(|_| focus_first_hit());
+    search.connect_activate(|_| {
+        focus_first_hit();
+        hide_results();
+    });
+    search.connect_stop_search(|_| hide_results());
+    results_popover(&search);
 
     // Narrow windows (a tiled half-screen) get an icon-only sidebar.
     window.connect_default_width_notify(apply_width);
@@ -491,7 +506,9 @@ fn category_icon(group: &str, first_page: &'static str) -> &'static str {
         "Desktop" => "view-grid-symbolic",
         "Input" => "input-keyboard-symbolic",
         "Accounts" => "avatar-default-symbolic",
-        "Assistant & AI" => "settings-sparkle-symbolic",
+        "Assistant & AI" | "AI" => "settings-sparkle-symbolic",
+        "Sound" => "audio-volume-high-symbolic",
+        "Power" => "battery-good-charging-symbolic",
         "Security" => "security-high-symbolic",
         "Apps & Defaults" => "view-app-grid-symbolic",
         "Storage & Backup" => "drive-harddisk-symbolic",
@@ -555,10 +572,13 @@ fn category_row(group: &'static str, pages: &[&Section], compact: bool, count: O
         let text = widgets::vbox(1);
         text.set_valign(gtk::Align::Center);
         text.set_hexpand(true);
-        let summary =
-            if group.is_empty() { "This computer and updates".to_string() } else { titles[..titles.len().min(3)].join(", ") };
-        // A section whose one page has its name has nothing to add under it.
-        let summary = if titles.len() == 1 && titles[0] == name { String::new() } else { summary };
+        let summary = match crate::platform::group_blurb(group) {
+            Some(blurb) => blurb.to_string(),
+            None if group.is_empty() => "This computer and updates".to_string(),
+            // A section whose one page has its name has nothing to add under it.
+            None if titles.len() == 1 && titles[0] == name => String::new(),
+            None => titles[..titles.len().min(3)].join(", "),
+        };
         for (t, class) in [(name, "category-name"), (summary.as_str(), "category-pages")] {
             if t.is_empty() {
                 continue;
@@ -568,7 +588,9 @@ fn category_row(group: &'static str, pages: &[&Section], compact: bool, count: O
             // As wide as the sidebar, which doesn't grow to fit it; the summary takes a
             // second line before it's cut.
             l.set_max_width_chars(1);
-            if class == "category-pages" {
+            // The page list (a category with no blurb) takes a second line before it's cut;
+            // a blurb fits one.
+            if class == "category-pages" && crate::platform::group_blurb(group).is_none() {
                 l.set_wrap(true);
                 l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
                 l.set_lines(2);
@@ -613,7 +635,9 @@ fn open_category(group: &'static str) {
 
 /// The page head for the page shown: its section, name, config files and tabs.
 fn show_head(u: &Ui) {
-    let Some(s) = u.sections.iter().find(|s| s.id == u.current) else { return };
+    let Some(shown) = u.sections.iter().find(|s| s.id == u.current) else { return };
+    // A drill-in page keeps its tab's head: it opened from inside that tab.
+    let s = crate::platform::parent_tab(shown.id).and_then(|p| u.sections.iter().find(|s| s.id == p)).unwrap_or(shown);
     let head = &u.head;
     let section = format!("section-{}", section_key(s.group));
     let old = head.section.replace(section.clone());
@@ -623,20 +647,19 @@ fn show_head(u: &Ui) {
         }
         head.kicker.add_css_class(&section);
     }
-    head.kicker.set_text(&s.group.to_uppercase());
-    head.kicker.set_visible(!s.group.is_empty());
+    head.kicker.set_text(&if s.group.is_empty() { "Overview".to_uppercase() } else { s.group.to_uppercase() });
     head.title.set_text(s.title);
     head.about.set_text(s.description);
     head.about.set_tooltip_text(Some(s.description));
     while let Some(c) = head.edit.first_child() {
         head.edit.remove(&c);
     }
-    let files = s.config_files();
+    let files = shown.config_files();
     if !files.is_empty() {
         head.edit.append(&widgets::open_config_button(&files));
     }
-    // Home: no section, files or tabs, so only the title line, centred in the head.
-    if s.group.is_empty() && files.is_empty() {
+    // Home has no tabs: the head ends with its line about the page.
+    if s.group.is_empty() {
         head.root.add_css_class("bare");
     } else {
         head.root.remove_css_class("bare");
@@ -690,7 +713,7 @@ fn fill_tabs(u: &Ui) {
             }
             _ => b.set_tooltip_text(Some(s.description)),
         }
-        if s.id == u.current {
+        if s.id == u.current || crate::platform::parent_tab(u.current) == Some(s.id) {
             b.add_css_class("active");
             active = Some(b.clone());
         }
@@ -821,7 +844,7 @@ thread_local! {
 /// names).
 const NARROW_BELOW: i32 = 860;
 /// The full sidebar's width, a little over what it measures.
-const SIDEBAR_WIDTH: i32 = 236;
+const SIDEBAR_WIDTH: i32 = 248;
 /// How much wider a page gets when it leaves the narrow padding (20 px a side more).
 const NARROW_PADDING_SAVING: i32 = 40;
 
@@ -1081,6 +1104,26 @@ fn ensure_built(id: &'static str) {
     } else {
         section.run(&page);
     }
+    if let Some(tab) = crate::platform::parent_tab(sid) {
+        page.back_to(move || navigate(tab));
+    }
+    // A tab's drill-in pages, each a row at its foot (the mockup's rows that open a level down).
+    let children: Vec<(&'static str, &'static str, &'static str)> = ui
+        .borrow()
+        .sections
+        .iter()
+        .filter(|s| crate::platform::parent_tab(s.id) == Some(sid) && s.shown())
+        // Pages their tab already links in place.
+        .filter(|s| !(s.id == "plugins" && sid == "nyx-bar"))
+        .map(|s| (s.id, s.title, s.description))
+        .collect();
+    if !children.is_empty() {
+        let g = page.group("More");
+        for (id, title, about) in children {
+            let (r, _) = widgets::nav_row(None, title, about, "", move || navigate(id));
+            g.add(&r);
+        }
+    }
     mark_page(&page.root, NARROW.with(|n| n.get()));
     let stack = ui.borrow().stack.clone();
     stack.add_named(&page.root, Some(sid));
@@ -1223,6 +1266,9 @@ pub fn navigate(id: &str) {
     };
     let Some(id) = resolved else { return };
     ensure_built(id);
+    if let Some(root) = ui.borrow().pages.get(id) {
+        widgets::glyphs_soon(root);
+    }
     let previous = ui.borrow().current;
     if !previous.is_empty() && previous != id && !NO_HISTORY.with(|n| n.get()) {
         BACK.with(|h| {
@@ -1238,8 +1284,9 @@ pub fn navigate(id: &str) {
     let mut u = ui.borrow_mut();
     u.stack.set_visible_child_name(id);
     u.current = id;
-    if let Some(group) = u.page_group.get(id).copied() {
-        LAST_IN.with(|l| l.borrow_mut().insert(group, id));
+    let tab = crate::platform::parent_tab(id).unwrap_or(id);
+    if let Some(group) = u.page_group.get(tab).copied() {
+        LAST_IN.with(|l| l.borrow_mut().insert(group, tab));
     }
     mark_category(&u);
     show_head(&u);
@@ -1443,6 +1490,7 @@ fn search_for(query: &str, fresh: bool) {
         navigate(first);
         NO_HISTORY.with(|n| n.set(false));
     }
+    show_results(query, &title_hits);
     if let Some(at) = kept.and_then(|row| HITS.with(|h| h.borrow().iter().position(|(_, r)| *r == row))) {
         HIT_AT.with(|h| h.set(at));
         HITS.with(|h| h.borrow()[at].1.add_css_class("search-hit"));
@@ -1459,6 +1507,135 @@ fn search_for(query: &str, fresh: bool) {
 thread_local! {
     /// Each page's number of results while searching; `None` when not.
     static COUNTS: RefCell<Option<HashMap<&'static str, usize>>> = const { RefCell::new(None) };
+}
+
+thread_local! {
+    /// Under the search field: what the search finds, each going straight to its setting.
+    static RESULTS: RefCell<Option<(gtk::Popover, gtk::Box)>> = const { RefCell::new(None) };
+}
+
+/// At most this many results in the list under the search field.
+const MAX_RESULTS: usize = 8;
+
+fn results_popover(search: &gtk::SearchEntry) {
+    let pop = gtk::Popover::new();
+    pop.add_css_class("search-pop");
+    pop.set_has_arrow(false);
+    pop.set_autohide(false);
+    pop.set_can_focus(false);
+    pop.set_position(gtk::PositionType::Bottom);
+    pop.set_parent(search);
+    let col = widgets::vbox(2);
+    col.set_size_request(440, -1);
+    let head = widgets::label("SEARCH", "search-pop-head");
+    col.append(&head);
+    let list = widgets::vbox(2);
+    col.append(&list);
+    let foot = widgets::label("Results open the setting, not only its category.", "search-pop-foot");
+    foot.set_wrap(true);
+    col.append(&foot);
+    pop.set_child(Some(&col));
+    // Clicking away from the field (anywhere but a result) puts the list away.
+    let focus = gtk::EventControllerFocus::new();
+    let p = pop.clone();
+    focus.connect_leave(move |_| {
+        let p = p.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || p.popdown());
+    });
+    search.add_controller(focus);
+    RESULTS.with(|r| *r.borrow_mut() = Some((pop, list)));
+}
+
+fn hide_results() {
+    RESULTS.with(|r| {
+        if let Some((pop, _)) = r.borrow().as_ref() {
+            pop.popdown();
+        }
+    });
+}
+
+/// A row's name: the title it was made with.
+fn row_title(row: &gtk::Widget) -> Option<String> {
+    fn find(w: &gtk::Widget) -> Option<String> {
+        if let Some(l) = w.downcast_ref::<gtk::Label>()
+            && (l.has_css_class("settings-option-title") || l.has_css_class("device-name") || l.has_css_class("choice-name"))
+            && !l.text().is_empty()
+        {
+            return Some(l.text().to_string());
+        }
+        std::iter::successors(w.first_child(), |c| c.next_sibling()).find_map(|c| find(&c))
+    }
+    find(row)
+}
+
+/// Where a page is, as the results say it: "Network → Wi-Fi", "Power".
+fn place_of(u: &Ui, id: &str) -> String {
+    let Some(s) = u.sections.iter().find(|s| s.id == id) else { return String::new() };
+    let tab = crate::platform::parent_tab(id).and_then(|p| u.sections.iter().find(|t| t.id == p)).unwrap_or(s);
+    let group = if s.group.is_empty() { "Home" } else { s.group };
+    if tab.title == group { group.to_string() } else { format!("{group} → {}", tab.title) }
+}
+
+/// Fill the list under the search field: pages whose name matches, then settings.
+fn show_results(query: &str, pages: &[&'static str]) {
+    let Some(ui) = ui() else { return };
+    RESULTS.with(|r| {
+        let r = r.borrow();
+        let Some((pop, list)) = r.as_ref() else { return };
+        while let Some(c) = list.first_child() {
+            list.remove(&c);
+        }
+        if crate::search::terms(query).is_empty() {
+            pop.popdown();
+            return;
+        }
+        let u = ui.borrow();
+        let mut n = 0;
+        let add = |title: &str, place: &str, go: Box<dyn Fn()>| {
+            let b = gtk::Button::new();
+            b.add_css_class("search-hit-row");
+            b.set_focus_on_click(false);
+            let col = widgets::vbox(2);
+            let t = widgets::label(title, "search-hit-title");
+            t.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            col.append(&t);
+            col.append(&widgets::label(place, "search-hit-where"));
+            b.set_child(Some(&col));
+            b.connect_clicked(move |_| {
+                go();
+                hide_results();
+            });
+            list.append(&b);
+        };
+        for id in pages.iter().take(3) {
+            let Some(s) = u.sections.iter().find(|s| s.id == *id) else { continue };
+            let id = s.id;
+            add(s.title, &place_of(&u, id), Box::new(move || navigate(id)));
+            n += 1;
+        }
+        let hits = HITS.with(|h| h.borrow().clone());
+        let mut seen = std::collections::HashSet::new();
+        for (i, (section, row)) in hits.iter().enumerate() {
+            if n >= MAX_RESULTS {
+                break;
+            }
+            let Some(title) = row_title(row) else { continue };
+            if !seen.insert((section.to_string(), title.clone())) {
+                continue;
+            }
+            add(&title, &place_of(&u, section), Box::new(move || show_hit(i)));
+            n += 1;
+        }
+        if n == 0 {
+            let none = widgets::label("No settings match", "search-pop-empty");
+            none.set_xalign(0.5);
+            list.append(&none);
+        }
+        // Only under a field that's on screen (a snapshot searches before it is).
+        if pop.parent().is_some_and(|p| p.is_mapped()) {
+            pop.popup();
+        }
+    });
 }
 
 /// Mark result `at`, going to its page and scrolling to it.
@@ -1800,8 +1977,11 @@ fn snapshot_and_quit(app: &gtk::Application, out: std::path::PathBuf) {
     let app = app.clone();
     // SETTINGS_SNAPSHOT_SEARCH=words shows what a search for them finds.
     if let Ok(q) = std::env::var("SETTINGS_SNAPSHOT_SEARCH") {
-        filter(&q);
-        apply_compact(false);
+        // Once the window is up, so the results' list has a field to open under.
+        glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+            filter(&q);
+            apply_compact(false);
+        });
     }
     let wait: u64 = std::env::var("SETTINGS_SNAPSHOT_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(1800);
     // SETTINGS_SNAPSHOT_SCROLL=end scrolls every scroller on the page to its end first, so
@@ -1829,6 +2009,17 @@ fn snapshot_and_quit(app: &gtk::Application, out: std::path::PathBuf) {
         } else {
             window.child()
         };
+        // A search's results are a popover of their own: beside the window, in OUT-results.png.
+        if let Some(list) = RESULTS.with(|r| r.borrow().as_ref().filter(|(p, _)| p.is_visible()).and_then(|(p, _)| p.child())) {
+            let (w, h) = (list.width(), list.height());
+            let paintable = gtk::WidgetPaintable::new(Some(&list));
+            let snapshot = gtk::Snapshot::new();
+            snapshot.append_color(&gdk::RGBA::new(0.09, 0.09, 0.12, 1.0), &gtk::graphene::Rect::new(0.0, 0.0, w as f32, h as f32));
+            paintable.snapshot(&snapshot, w as f64, h as f64);
+            if let (Some(node), Some(renderer)) = (snapshot.to_node(), window.renderer()) {
+                let _ = renderer.render_texture(node, None).save_to_png(out.with_extension("results.png"));
+            }
+        }
         if let Some(child) = target {
             let paintable = gtk::WidgetPaintable::new(Some(&child));
             let (w, h) = (child.width(), child.height());

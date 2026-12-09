@@ -456,6 +456,8 @@ pub fn home_updates(page: &Page, hero: &Hero) {
     hero.caption.set_text("Generation");
     hero.badge.set_tooltip_text(Some("Updates and earlier generations"));
     hero.badge.connect_clicked(|_| window::navigate("updates"));
+    // The generation is in NyxOS's row below the computer's card.
+    hero.badge.set_visible(false);
 
     // What needs you: filled in as the checks answer, hidden while there's nothing.
     let group = page.group("Needs you");

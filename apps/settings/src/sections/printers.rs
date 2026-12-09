@@ -201,8 +201,26 @@ pub fn build(page: &Page) {
     shown.set_vexpand(true);
     pv.add(&shown);
 
-    let g = page.group("");
+    // The mockup's two cards: your printers (with Add), then the print service, the
+    // default printer and a test page.
     let on = crate::platform::printing_on();
+    let printers_group = page.group("Your printers");
+    let holder = widgets::vbox(0);
+    printers_group.add(&holder);
+    let add = gtk::Button::with_label("Add");
+    add.add_css_class("accent");
+    add.connect_clicked(|_| {
+        widgets::subpage("Add a printer", 560, add_group);
+    });
+    add.set_sensitive(on && can_edit);
+    if !on {
+        add.set_tooltip_text(Some("Turn on CUPS first"));
+    }
+    let add_row = widgets::row("Add a printer", "USB or network", Some(add.upcast_ref()));
+    printers_group.add(&add_row);
+    widgets::keywords("add printer discover scan network ipp airprint address");
+
+    let g = page.group("");
     let sw = gtk::Switch::new();
     sw.set_active(on);
     sw.connect_active_notify(move |s| {
@@ -211,14 +229,22 @@ pub fn build(page: &Page) {
         }
     });
     sw.set_sensitive(can_edit);
-    g.add(&widgets::icon_row(
-        "printer-symbolic",
-        "Printing",
-        "Sends documents to printers. Off if you never print.",
-        Some(sw.upcast_ref()),
-    ));
+    let r = widgets::row("CUPS", "Print service", Some(sw.upcast_ref()));
+    r.set_tooltip_text(Some("Sends documents to printers. Off if you never print."));
+    g.add(&r);
     widgets::keywords("printing service cups print spooler");
+    let default_dd = gtk::DropDown::from_strings(&["None"]);
+    default_dd.set_sensitive(false);
+    g.add(&widgets::row("Default printer", "", Some(default_dd.upcast_ref())));
+    widgets::keywords("default printer");
+    let test = gtk::Button::with_label("Print");
+    test.set_sensitive(false);
+    g.add(&widgets::row("Print a test page", "", Some(test.upcast_ref())));
+    widgets::keywords("test page print");
+
     if !on {
+        holder.append(&widgets::row("Printing is off", "Turn on CUPS below", None));
+        add_row.set_visible(false);
         shown.append(&preview_head("Printing is off", "Turn it on to add a printer or print to one.", None));
         let card = widgets::vbox(0);
         card.add_css_class("preview-card");
@@ -231,10 +257,7 @@ pub fn build(page: &Page) {
 
     // Asking CUPS can take a moment the first time, so the page opens at once and
     // the printers appear when it answers.
-    let g = page.group("Your printers");
-    let holder = widgets::vbox(0);
     holder.append(&widgets::row("Looking for printers…", "", None));
-    g.add(&holder);
     shown.append(&preview_head("Printers", "Looking for your printers…", None));
     cmd::background(
         || {
@@ -252,14 +275,53 @@ pub fn build(page: &Page) {
         move |(printers, default)| {
             // These rows are added after the page was built, so tell search where they belong.
             widgets::begin_section("printers");
+            // The default printer and the test page, now that the printers are known.
+            let mut names = vec!["None".to_string()];
+            names.extend(printers.iter().map(|p| shown_name(&p.name)));
+            let queues: Vec<String> = printers.iter().map(|p| p.name.clone()).collect();
+            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+            default_dd.set_model(Some(&gtk::StringList::new(&refs)));
+            let at = default.as_ref().and_then(|d| queues.iter().position(|q| q == d)).map_or(0, |i| i + 1);
+            default_dd.set_selected(at as u32);
+            default_dd.set_sensitive(can_edit && !queues.is_empty());
+            {
+                let queues = queues.clone();
+                default_dd.connect_selected_notify(move |d| {
+                    let Some(q) = (d.selected() as usize).checked_sub(1).and_then(|i| queues.get(i)).cloned() else { return };
+                    cmd::run_async(&["lpoptions", "-d", &q], |r| match r {
+                        Ok(_) => window::toast("Default printer changed"),
+                        Err(e) => window::toast(&format!("Couldn't change it: {e}")),
+                    });
+                });
+            }
+            if let Some(q) = default.clone().or_else(|| queues.first().cloned()) {
+                test.set_sensitive(true);
+                test.connect_clicked(move |_| {
+                    cmd::run_async(&["lp", "-d", &q, "/usr/share/cups/data/default-testpage.pdf"], |r| match r {
+                        Ok(_) => window::toast("Test page sent"),
+                        Err(e) => window::toast(&format!("Couldn't print: {e}")),
+                    });
+                });
+            }
+            if printers.is_empty() {
+                add_row.set_visible(false);
+                let add = gtk::Button::with_label("Add");
+                add.add_css_class("accent");
+                add.connect_clicked(|_| {
+        widgets::subpage("Add a printer", 560, add_group);
+    });
+                add.set_sensitive(can_edit);
+                widgets::forget_rows(&holder);
+                while let Some(c) = holder.first_child() {
+                    holder.remove(&c);
+                }
+                holder.append(&widgets::row("No printers yet", "USB or network", Some(add.upcast_ref())));
+                show_none(&shown, can_edit);
+                return;
+            }
             fill(&holder, &shown, can_edit, printers, default);
         },
     );
-
-    if !can_edit {
-        return;
-    }
-    add_group(page);
 }
 
 /// Finding printers on the network, and adding one by its address.

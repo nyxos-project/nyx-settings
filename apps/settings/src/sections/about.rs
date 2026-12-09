@@ -131,7 +131,9 @@ fn display() -> (Option<Display>, usize) {
 
 /// The system's name and version: Omarchy's own, or the distribution's.
 fn system() -> (String, String) {
-    if let Some(v) = cmd::output(&["omarchy-version"]) {
+    if crate::platform::PLATFORM == crate::platform::Platform::Omarchy
+        && let Some(v) = cmd::output(&["omarchy-version"])
+    {
         return ("Omarchy".into(), v.trim().to_string());
     }
     let text = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
@@ -453,6 +455,58 @@ fn this_computer(page: &Page) {
     widgets::keywords("hostname computer name network");
 }
 
+/// NyxOS: the mockup's list first (the versions, resetting what changed, exporting);
+/// the rest follows under More.
+fn mockup_list(page: &Page) {
+    let s = read_specs();
+    let g = page.group("");
+    let (r, _) = widgets::info_row(&s.system.0, &s.system.1);
+    g.add(&r);
+    let (r, _) = widgets::info_row("Kernel", &s.kernel);
+    g.add(&r);
+    if !s.hyprland.is_empty() {
+        let (r, _) = widgets::info_row("Hyprland", &s.hyprland);
+        g.add(&r);
+    }
+    widgets::keywords("version kernel linux hyprland nyxos");
+    let c = std::rc::Rc::new(read_changes());
+    let reset = gtk::Button::with_label("Reset");
+    reset.set_sensitive(c.total > 0 || !c.others.is_empty());
+    reset.connect_clicked(move |_| {
+        let c = c.clone();
+        widgets::subpage("Your changes", 560, move |p| {
+            changes_page(p, &c);
+            widgets::forget_rows(&p.body);
+        });
+    });
+    g.add(&widgets::row("Reset changed options", "", Some(reset.upcast_ref())));
+    widgets::keywords("reset defaults changed modified");
+    let export_button = gtk::Button::with_label("Export");
+    export_button.set_tooltip_text(Some("Save a backup file to keep or to bring to another computer"));
+    export_button.connect_clicked(|_| export());
+    g.add(&widgets::row("Export settings", "", Some(export_button.upcast_ref())));
+    widgets::keywords("export backup save copy transfer");
+
+    // The rest of what About has: the name, the generation, importing.
+    let g = page.group("More");
+    let host = cmd::output(&["hostnamectl", "hostname"]).unwrap_or_else(sysinfo::hostname);
+    let (r, _) = widgets::nav_row(None, "Computer name", "", &host, || window::navigate("region"));
+    widgets::keywords("hostname computer name network");
+    g.add(&r);
+    if let Some(current) = crate::platform::nyxos::generations().into_iter().find(|x| x.current) {
+        let (r, _) = widgets::nav_row(None, "Generation", "Updates and going back", &current.number.to_string(), || {
+            window::navigate("updates")
+        });
+        widgets::keywords("update upgrade rollback generation version nixos");
+        g.add(&r);
+    }
+    let load = gtk::Button::with_label("Import");
+    load.set_tooltip_text(Some("Replace these settings with a backup's. Settings restarts to use them."));
+    load.connect_clicked(|_| import());
+    g.add(&widgets::row("Import settings", "", Some(load.upcast_ref())));
+    widgets::keywords("import restore load backup");
+}
+
 // ---------- Versions ----------
 
 /// Settings' own version and updates, and extension updates.
@@ -695,9 +749,12 @@ fn changes_page(page: &Page, c: &Changes) {
 
 /// Export everything to a file, or bring a backup in.
 fn export() {
-    use crate::backend::{backup, config1};
-    let default_name = if config1::available() { "nyx-settings.json" } else { "omarchy-settings.json" };
-    let dialog = gtk::FileDialog::builder().title("Export settings").initial_name(default_name).modal(true).build();
+    use crate::backend::backup;
+    let filename = match crate::platform::PLATFORM {
+        crate::platform::Platform::NyxOS => "nyx-settings.json",
+        crate::platform::Platform::Omarchy => "omarchy-settings.json",
+    };
+    let dialog = gtk::FileDialog::builder().title("Export settings").initial_name(filename).modal(true).build();
     dialog.save(window::window().as_ref(), gtk::gio::Cancellable::NONE, |res| {
         let Ok(file) = res else { return };
         let Some(path) = file.path() else { return };
@@ -817,6 +874,11 @@ fn restored() {
 
 pub fn build(page: &Page) {
     computer_preview(page);
+    if crate::platform::PLATFORM == crate::platform::Platform::NyxOS {
+        mockup_list(page);
+        settings_group(page);
+        return;
+    }
     this_computer(page);
     settings_group(page);
     crate::platform::about(page);

@@ -355,7 +355,7 @@ pub fn build(page: &Page) {
     pv.add(&strip);
 
     // ---- The controls: the layout and focus; the rest one level down.
-    let g = page.group("Layout");
+    let g = page.group("Tiling");
     let cards = hypr_visual_choice(
         "general.layout",
         "Layout",
@@ -373,12 +373,12 @@ pub fn build(page: &Page) {
     // Each layout's own settings, under it while it's the one in use.
     let dwindle = widgets::vbox(0);
     dwindle.append(&tipped(
-        hypr_switch("dwindle.smart_split", "Split toward the pointer", "A new window opens on the side the pointer is on."),
+        hypr_switch("dwindle.smart_split", "Split toward the pointer", ""),
         Sketch::SplitTowardCursor,
     ));
     widgets::keywords("smart split cursor dwindle");
     dwindle.append(&tipped(
-        hypr_switch("dwindle.preserve_split", "Keep split direction", "Splits stay as they are when windows move or close."),
+        hypr_switch("dwindle.preserve_split", "Keep split direction", ""),
         Sketch::PreserveSplit,
     ));
     widgets::keywords("preserve split direction dwindle");
@@ -455,22 +455,22 @@ pub fn build(page: &Page) {
     g.add(&typing);
     widgets::keywords("focus follows mouse pointer click to focus hover keys never follow");
     g.add(&tipped(
-        hypr_switch("misc.focus_on_activate", "Apps that ask come forward", "Like a link opened from elsewhere."),
+        hypr_switch("misc.focus_on_activate", "Apps that ask come forward", ""),
         Sketch::FocusOnActivate,
     ));
     widgets::keywords("focus on activate attention front");
     g.add(&tipped(
-        hypr_switch("cursor.no_warps", "Keep the pointer still", "Moving focus with the keys leaves the pointer where it is."),
+        hypr_switch("cursor.no_warps", "Keep the pointer still", ""),
         Sketch::NoWarps,
     ));
     widgets::keywords("no warps cursor jump pointer");
 
-    let g = page.group("");
+    let g = page.group("Workspaces");
     let n = workspace_rules::persistent();
     let (r, _) = widgets::nav_row(
         Some("view-grid-symbolic"),
-        "Workspaces and screens",
-        "",
+        "Workspace rules",
+        "Screens and special workspaces",
         &match n {
             0 => String::new(),
             1 => "1 always there".into(),
@@ -502,7 +502,7 @@ pub fn build(page: &Page) {
         "window controls close button hover delay popover headerbar titlebar decorations terminal chromeless corner double click maximize minimize float tile per app own titlebar hyprbars",
     );
     let (r, _) =
-        widgets::nav_row(Some("starred-symbolic"), "Scratchpad and small habits", "Swallowing, middle-click paste", "", || {
+        widgets::nav_row(Some("starred-symbolic"), "Scratchpad and habits", "", "", || {
             open_sub("Scratchpad and small habits", workspace_rules::scratchpad_page)
         });
     g.add(&r);

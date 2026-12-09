@@ -27,7 +27,7 @@
 }
 
 .nx2-sub {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .nx2-dim {
@@ -140,7 +140,7 @@ window.settings-window button.nx2-link.armed {
 }
 
 .nx2-fact-value {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* A larger tile: an app's own picture stand-in, the Updates badge. */
@@ -163,12 +163,17 @@ window.settings-window button.nx2-link.armed {
 
 /* ---------- Services ---------- */
 
+/* Each service is a small card with a hairline rim, as in the mockup's grid. */
 window.settings-window button.nx2-svc-tile {
   padding: 8px 10px;
   border-radius: var(--nyx-radius-card);
-  background: @theme_card;
+  background: mix(@theme_card, @theme_text, 0.025);
   border: none;
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.08);
+}
+
+.nx2-svc-grid > flowboxchild {
+  padding: 0;
 }
 
 window.settings-window button.nx2-svc-tile:hover {
@@ -300,7 +305,7 @@ window.settings-window button.nx2-bt-swatch:checked .nx2-bt-swatch-name {
 
 .nx2-upd-count {
   font-size: 0.769em;
-  font-weight: 700;
+  font-weight: 600;
   min-width: 18px;
   min-height: 18px;
   padding: 0 4px;

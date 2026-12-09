@@ -1117,12 +1117,45 @@ fn more_tools(page: &Page) {
     g.wrapper.set_visible(any);
 }
 
+/// The picture beside Nyx Capture's row: a screen with a part of it picked, and the keys
+/// that take one.
+fn capture_preview(pv: &widgets::Preview) {
+    pv.head("Capture", "", &[]);
+    let screen = widgets::drawing(260, |cr, p, section, w, h| {
+        let (sw, sh) = (w.min(h * 1.6), h.min(w / 1.6));
+        let (x, y) = ((w - sw) / 2.0, (h - sh) / 2.0);
+        let grad = gtk::cairo::LinearGradient::new(x, y, x + sw, y + sh);
+        grad.add_color_stop_rgba(0.0, section.0 * 0.45, section.1 * 0.45, section.2 * 0.45, 1.0);
+        grad.add_color_stop_rgba(1.0, p.bg.0, p.bg.1, p.bg.2, 1.0);
+        sketch::rounded(cr, x, y, sw, sh, 12.0);
+        let _ = cr.set_source(&grad);
+        let _ = cr.fill();
+        // The part picked: a dashed outline, inset as a region shot would be.
+        let (rx, ry, rw, rh) = (x + sw * 0.22, y + sh * 0.18, sw * 0.56, sh * 0.64);
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.55);
+        cr.set_line_width(2.0);
+        cr.set_dash(&[6.0, 5.0], 0.0);
+        cr.rectangle(rx, ry, rw, rh);
+        let _ = cr.stroke();
+    });
+    pv.add(&screen);
+    let card = crate::kit::rich_card();
+    for (what, desc) in [("Screenshot", "Screenshot"), ("Recording", "Screenrecording")] {
+        let key = bind_for(desc);
+        let chip = key.as_deref().map(|k| crate::kit::chip(k, false).upcast::<gtk::Widget>());
+        card.append(&crate::kit::rich_row(what, if key.is_some() { "" } else { "No shortcut" }, "", chip.as_ref()).0);
+    }
+    pv.add(&card);
+    pv.foot("emblem-ok-symbolic", "Where shots go and how they look are Nyx Capture's own settings.");
+}
+
 pub fn build(page: &Page) {
     let shots = cmd::present("omarchy-capture-screenshot");
     let recs = cmd::present("omarchy-capture-screenrecording");
     if !shots && !recs {
         // NyxOS: Nyx Capture does both, with settings of its own.
         if cmd::present("nyx-capture") {
+            capture_preview(&page.split());
             let g = page.group("Screenshots and recording");
             let (r, _) = widgets::button_row(
                 "Nyx Capture",

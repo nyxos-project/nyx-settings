@@ -119,9 +119,9 @@ pub const READS: &[&[&str]] = &[&["powerprofilesctl", "list"], &["powerprofilesc
 
 fn profile_label(p: &str) -> String {
     match p {
-        "power-saver" => "Power saver".to_string(),
+        "power-saver" => "Quiet".to_string(),
         "balanced" => "Balanced".to_string(),
-        "performance" => "Performance".to_string(),
+        "performance" => "Fast".to_string(),
         other => other.to_string(),
     }
 }
@@ -129,9 +129,9 @@ fn profile_label(p: &str) -> String {
 /// A profile's icon and what it's for.
 fn profile_about(p: &str) -> (&'static str, &'static str) {
     match p {
-        "power-saver" => ("power-profile-power-saver-symbolic", "Longest battery"),
-        "performance" => ("power-profile-performance-symbolic", "Fastest, warmest"),
-        _ => ("power-profile-balanced-symbolic", "For most things"),
+        "power-saver" => ("settings-quiet-symbolic", "Cooler and quieter"),
+        "performance" => ("settings-fast-symbolic", "Fastest, warmest"),
+        _ => ("settings-balanced-symbolic", "For most things"),
     }
 }
 
@@ -153,7 +153,7 @@ pub fn build(page: &Page) {
         let (icon, about) = profile_about(p);
         let b = gtk::ToggleButton::new();
         b.add_css_class("pwr-profile");
-        super::displays::tint(&b);
+        b.add_css_class("choice-card");
         if let Some(f) = &first {
             b.set_group(Some(f));
         } else {
@@ -162,10 +162,10 @@ pub fn build(page: &Page) {
         let col = widgets::vbox(2);
         let i = gtk::Image::from_icon_name(icon);
         i.set_halign(gtk::Align::Start);
-        i.add_css_class("pwr-profile-icon");
+        i.add_css_class("choice-icon");
         col.append(&i);
-        let name = widgets::label(&profile_label(p), "pwr-profile-name");
-        let d = widgets::label(about, "pwr-profile-about");
+        let name = widgets::label(&profile_label(p), "choice-name");
+        let d = widgets::label(about, "choice-about");
         for l in [&name, &d] {
             l.set_xalign(0.0);
             l.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -290,6 +290,7 @@ pub fn build(page: &Page) {
         widgets::keywords("gpu nvidia hybrid integrated dedicated supergfx asus battery graphics mode");
         g.add(&r);
     }
+    page.plain_group("").add(&crate::kit::cross_links(&[("Lock Screen", "idle"), ("Closed-lid display", "displays")]));
 }
 
 fn action_label(v: &str) -> String {
@@ -329,69 +330,65 @@ fn battery_preview(pv: &widgets::Preview) {
         return;
     }
 
+    // The charge as a ring in the section's colour, with how it stands inside it.
     let level = Rc::new(Cell::new(0.0));
-    let charging = Rc::new(Cell::new(false));
-    let hero = pv.card();
-    hero.add_css_class("pwr-hero");
-    let row = widgets::hbox(24);
-    hero.append(&row);
     let gauge = {
-        let (level, charging) = (level.clone(), charging.clone());
-        widgets::drawing(110, move |cr, p, _accent, w, h| draw_battery(cr, p, w, h, level.get(), charging.get()))
+        let level = level.clone();
+        widgets::drawing(150, move |cr, p, section, w, h| draw_ring(cr, p, section, w, h, level.get()))
     };
     gauge.set_hexpand(false);
     gauge.set_content_width(150);
-    row.append(&gauge);
-    let text = widgets::vbox(3);
-    text.set_valign(gtk::Align::Center);
-    let pct = widgets::label("", "pwr-percent");
-    let left = widgets::label("", "pwr-left");
-    let using = widgets::label("", "pwr-using");
-    for l in [&pct, &left, &using] {
-        l.set_xalign(0.0);
-        l.set_wrap(true);
-        text.append(l);
-    }
-    row.append(&text);
+    let inside = widgets::vbox(0);
+    inside.set_halign(gtk::Align::Center);
+    inside.set_valign(gtk::Align::Center);
+    let pct = widgets::label("", "pwr-ring-percent");
+    pct.set_xalign(0.5);
+    let left = widgets::label("", "pwr-ring-state");
+    left.set_xalign(0.5);
+    left.set_max_width_chars(12);
+    left.set_wrap(true);
+    left.set_justify(gtk::Justification::Center);
+    inside.append(&pct);
+    inside.append(&left);
+    let ring = gtk::Overlay::new();
+    ring.set_child(Some(&gauge));
+    ring.add_overlay(&inside);
+    ring.set_halign(gtk::Align::Center);
+    ring.set_margin_top(10);
+    pv.add(&ring);
 
-    // Health, the charge limit, charge cycles and size, where the battery says.
-    let facts = pv.card();
-    facts.add_css_class("pwr-facts");
-    let facts_row = gtk::FlowBox::new();
-    facts_row.set_selection_mode(gtk::SelectionMode::None);
-    facts_row.set_homogeneous(true);
-    facts_row.set_min_children_per_line(2);
-    facts_row.set_max_children_per_line(4);
-    facts_row.set_column_spacing(12);
-    facts_row.set_row_spacing(10);
-    facts_row.set_can_target(false);
-    facts.append(&facts_row);
-    let fact = |k: &str, v: String| {
-        let col = widgets::vbox(2);
-        let a = widgets::label(k, "pwr-fact-key");
-        let b = widgets::label(&v, "pwr-fact-value");
-        a.set_xalign(0.0);
-        b.set_xalign(0.0);
-        col.append(&a);
-        col.append(&b);
-        col
+    let profile = profile_label(&cmd::read(&["powerprofilesctl", "get"]).unwrap_or_default());
+    let health_text = match health() {
+        Some(h) if h >= 80.0 => "Good".to_string(),
+        Some(h) => format!("{}%", h.round()),
+        None => "—".to_string(),
     };
+    let (metrics, values) = crate::kit::rich_metrics(&[(&profile, "Profile"), (&health_text, "Health"), ("", "Power")]);
     if let Some(h) = health() {
-        facts_row.append(&fact("Holds", format!("{}% of new", h.round())));
+        values[1].set_tooltip_text(Some(&format!("Holds {}% of its charge when new", h.round())));
     }
+    pv.add(&metrics);
+
+    // The charge limit, charge cycles, size and time left, where the battery says.
+    let card = crate::kit::rich_card();
     let threshold = field(&shell, "threshold");
     if let Some(top) = threshold.rsplit('-').next().filter(|t| !t.is_empty()) {
-        facts_row.append(&fact("Charge limit", format!("Stops at {top}")));
+        let (r, _) =
+            crate::kit::rich_row("Charge limit", &format!("Stops at {top}"), "", Some(crate::kit::chip("On", true).upcast_ref()));
+        card.append(&r);
     }
     let cycles = field(&shell, "cycles");
     if cycles.parse::<u32>().is_ok_and(|c| c > 0) {
-        facts_row.append(&fact("Charged", format!("{cycles} times")));
+        card.append(&crate::kit::rich_row("Charged", "", &format!("{cycles} times"), None).0);
     }
     let size = field(&shell, "size");
     if !size.is_empty() {
-        facts_row.append(&fact("Size", size.replace("Wh", " Wh")));
+        card.append(&crate::kit::rich_row("Size", "", &size.replace("Wh", " Wh"), None).0);
     }
-    facts.set_visible(facts_row.first_child().is_some());
+    let (r, using) = crate::kit::rich_row("Estimated", "", "", None);
+    card.append(&r);
+    pv.add(&card);
+    let power = values[2].clone();
 
     let show = {
         let (pill, pct, left, using, gauge) = (pill.clone(), pct.clone(), left.clone(), using.clone(), gauge.clone());
@@ -400,8 +397,8 @@ fn battery_preview(pv: &widgets::Preview) {
             let percent = field(shell, "percentage");
             let value = percent.trim_end_matches('%').parse::<f64>().unwrap_or(0.0);
             level.set(value / 100.0);
-            charging.set(state == "charging");
             gauge.queue_draw();
+            power.set_text(if state == "discharging" { "Battery" } else { "AC" });
             pct.set_text(if percent.is_empty() { "Unknown" } else { &percent });
             let (_, line) = battery_lines(shell);
             let time = field(shell, "time");
@@ -425,14 +422,16 @@ fn battery_preview(pv: &widgets::Preview) {
             });
             let rate = field(shell, "rate");
             let drawing = rate.trim_end_matches('W').parse::<f64>().is_ok_and(|r| r > 0.0);
-            using.set_text(&if drawing && state == "discharging" {
-                format!("Using {} right now", rate.replace('W', " W"))
-            } else if drawing && state == "charging" {
-                format!("Charging at {}", rate.replace('W', " W"))
-            } else {
-                String::new()
+            let time = field(shell, "time");
+            using.set_text(&match state.as_str() {
+                "discharging" if !time.is_empty() => format!("{time} left"),
+                "charging" if !time.is_empty() => format!("{time} to full"),
+                _ if drawing && state == "discharging" => format!("Using {}", rate.replace('W', " W")),
+                "holding" | "pending-charge" => "On charge limit".to_string(),
+                "fully-charged" => "Full".to_string(),
+                _ => String::new(),
             });
-            using.set_visible(drawing);
+            using.set_visible(!using.text().is_empty());
         }
     };
     show(&shell);
@@ -456,6 +455,24 @@ fn battery_preview(pv: &widgets::Preview) {
             "Stopping short of full while plugged in helps the battery last for years."
         },
     );
+}
+
+/// The charge as a ring `level` round (0–1), in the section's colour on a faint track.
+fn draw_ring(cr: &gtk::cairo::Context, p: &sketch::Pal, section: sketch::Rgb, w: f64, h: f64, level: f64) {
+    let r = w.min(h) / 2.0 - 7.0;
+    let (cx, cy) = (w / 2.0, h / 2.0);
+    let start = -std::f64::consts::FRAC_PI_2;
+    cr.set_line_width(12.0);
+    cr.set_line_cap(gtk::cairo::LineCap::Round);
+    let t = p.text;
+    cr.set_source_rgba(t.0, t.1, t.2, 0.08);
+    cr.arc(cx, cy, r, 0.0, std::f64::consts::TAU);
+    let _ = cr.stroke();
+    if level > 0.0 {
+        cr.set_source_rgb(section.0, section.1, section.2);
+        cr.arc(cx, cy, r, start, start + std::f64::consts::TAU * level.clamp(0.0, 1.0));
+        let _ = cr.stroke();
+    }
 }
 
 /// A battery drawn `level` full (0–1), with a bolt while charging.
@@ -506,8 +523,7 @@ fn session_group(page: &Page) {
     let g = page.group("Right now");
     let now = widgets::hbox(8);
     now.append(&widgets::command_button("Lock", crate::platform::lock_command()));
-    // Omarchy hides these when suspend is switched off or hibernation isn't set up.
-    if cmd::run(&["omarchy-toggle-enabled", "suspend-off"]).is_err() {
+    if crate::platform::suspend_available() {
         now.append(&widgets::command_button("Suspend", &["systemctl", "suspend"]));
     }
     if crate::platform::hibernation_available() {

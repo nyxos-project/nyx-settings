@@ -55,7 +55,7 @@ fn set_password(user: String, password: String) {
     with_stdin(vec!["password".into(), user], password, "Changing the password…", "Password changed");
 }
 
-fn password_dialog(user: String, mine: bool) {
+pub(crate) fn password_dialog(user: String, mine: bool) {
     ask(
         if mine { "Change your password" } else { "Set a password" },
         if mine { "You're asked for the one you have now." } else { "An administrator's password is asked for." },
@@ -238,7 +238,7 @@ impl Detail {
         b.append(&gtk::Image::from_icon_name("go-previous-symbolic"));
         b.append(&gtk::Label::new(Some("Accounts")));
         back.set_child(Some(&b));
-        back.connect_clicked(|_| window::navigate("online-accounts"));
+        back.connect_clicked(|_| window::navigate("you"));
         head.append(&back);
         self.pane.append(&head);
 
@@ -434,45 +434,30 @@ pub fn build(page: &Page) {
     let picked = others.first().cloned().unwrap_or_else(|| mine.clone());
     detail.show(&picked);
 
-    // You: your face, your name and your password.
-    let g = page.group("You");
-    let line = widgets::hbox(12);
-    line.add_css_class("nxu-me");
-    line.append(&avatar(&mine.full_name, &me, 40));
-    let t = widgets::vbox(2);
-    t.set_valign(gtk::Align::Center);
-    t.append(&widgets::label(&mine.title(), "nxu-me-name"));
-    t.append(&widgets::label(&format!("Signed in as {me} · {}", mine.role()), "settings-option-description"));
-    line.append(&t);
-    g.add(&line);
-    let (who, now) = (me.clone(), mine.full_name.clone());
-    let p = pending.clone();
-    let (r, entry) = widgets::entry_row("Full name", "On the sign-in screen.", &mine.full_name, "Your name", move |name| {
-        let name = name.trim().to_string();
-        if name != now && !valid_full_name(&name) {
-            p.set("full-name", None);
-            return window::toast("A name is up to 100 characters, without : or commas");
-        }
-        let change = (name != now).then(|| Change::FullName { user: who.clone(), full_name: name.clone() });
-        p.set_shown("full-name", change, &now, &name);
-    });
-    entry.set_width_chars(14);
-    mark_system(&r);
-    widgets::keywords("name full name me profile");
-    g.add(&r);
-    let mine_login = me.clone();
-    let (r, _) = widgets::button_row("Password", "For signing in, unlocking and system changes.", "Change…", move |_| {
-        password_dialog(mine_login.clone(), true)
-    });
-    widgets::keywords("password passwd change");
-    g.add(&r);
-
-    // Everyone else, and adding someone.
-    let g = page.group("Other people");
-    if others.is_empty() {
-        g.note("Nobody else has an account on this computer.");
-    }
+    // People: you first, then everyone else, each opening on the right; adding someone.
+    let g = page.group("People");
     let rows: Rc<RefCell<Vec<gtk::Box>>> = Rc::default();
+    {
+        let edit = gtk::Button::with_label("Edit");
+        let (detail, person, rows2) = (detail.clone(), mine.clone(), rows.clone());
+        let r = widgets::row(&mine.title(), &format!("{me} · {}", mine.role()), Some(edit.upcast_ref()));
+        r.prepend(&avatar(&mine.full_name, &me, 34));
+        r.add_css_class("nxu-person");
+        let row = r.clone();
+        edit.connect_clicked(move |_| {
+            for other in rows2.borrow().iter() {
+                other.remove_css_class("picked");
+            }
+            row.add_css_class("picked");
+            detail.show(&person);
+        });
+        if picked.login == me {
+            r.add_css_class("picked");
+        }
+        rows.borrow_mut().push(r.clone());
+        widgets::keywords("you me profile");
+        g.add(&r);
+    }
     for person in &others {
         let desc = if person.managed {
             format!("{} · {}", person.login, person.role())
@@ -516,17 +501,39 @@ pub fn build(page: &Page) {
         widgets::keywords(&format!("{} administrator admin password remove", person.login));
         g.add(&r);
     }
-    let (add, _) = widgets::nav_row(None, "Add a person", &format!("Someone else who uses {host}."), "", add_dialog);
-    add.add_css_class("nxu-add");
-    if let Some(chevron) = nyxos::descendant(&add, "chevron") {
-        chevron.set_visible(false);
-    }
-    let plus = gtk::Image::from_icon_name("list-add-symbolic");
-    plus.add_css_class("nxu-plus");
-    plus.set_valign(gtk::Align::Center);
-    add.prepend(&plus);
+    let add = gtk::Button::with_label("Add");
+    add.add_css_class("accent");
+    add.connect_clicked(|_| add_dialog());
+    g.add(&widgets::row("Add someone", &format!("Someone else who uses {host}"), Some(add.upcast_ref())));
     widgets::keywords("add user new account person family");
-    g.add(&add);
+
+    // This person (you): your name, your password and how you sign in.
+    let g = page.group("This person");
+    let (who, now) = (me.clone(), mine.full_name.clone());
+    let p = pending.clone();
+    let (r, entry) = widgets::entry_row("Full name", "On the sign-in screen", &mine.full_name, "Your name", move |name| {
+        let name = name.trim().to_string();
+        if name != now && !valid_full_name(&name) {
+            p.set("full-name", None);
+            return window::toast("A name is up to 100 characters, without : or commas");
+        }
+        let change = (name != now).then(|| Change::FullName { user: who.clone(), full_name: name.clone() });
+        p.set_shown("full-name", change, &now, &name);
+    });
+    entry.set_width_chars(14);
+    mark_system(&r);
+    widgets::keywords("name full name me profile");
+    g.add(&r);
+    let mine_login = me.clone();
+    let (r, _) = widgets::button_row("Password", "", "Change", move |_| {
+        password_dialog(mine_login.clone(), true)
+    });
+    widgets::keywords("password passwd change");
+    g.add(&r);
+
+    let (r, _) = widgets::nav_row(None, "Sign-in & Security", "Face, fingerprint, keys", "", || window::navigate("sign-in"));
+    widgets::keywords("sign in security face fingerprint keys ssh");
+    g.add(&r);
 
     pv.foot(nyxos::layers_icon(), &format!("Each change is built into {host} with your password; it takes a minute or two."));
     pending.place(page);

@@ -31,6 +31,22 @@ pub fn off_sidebar(id: &str) -> bool {
     PLATFORM == Platform::NyxOS && nyxos::layout::off_sidebar(id)
 }
 
+/// The tab a page opens under, for a page that has none of its own (a drill-in).
+pub fn parent_tab(id: &str) -> Option<&'static str> {
+    match PLATFORM {
+        Platform::NyxOS => nyxos::layout::parent(id),
+        Platform::Omarchy => None,
+    }
+}
+
+/// What a sidebar category holds, under its name; `None` lists its first pages.
+pub fn group_blurb(group: &str) -> Option<&'static str> {
+    match PLATFORM {
+        Platform::NyxOS => nyxos::layout::group_blurb(group),
+        Platform::Omarchy => None,
+    }
+}
+
 /// The group whose colours a sidebar group takes.
 pub fn colour_group(group: &str) -> &str {
     match PLATFORM {
@@ -86,6 +102,21 @@ pub fn set_hibernate_delay(secs: &str, section: &'static str) {
     match PLATFORM {
         Platform::NyxOS => nyxos::set_hibernate_delay(secs, section),
         Platform::Omarchy => crate::sections::accounts::run_admin(&["sleep-delay", secs], None, "Saved", section),
+    }
+}
+
+pub fn suspend_available() -> bool {
+    match PLATFORM {
+        Platform::NyxOS => crate::cmd::output(&[
+            "busctl",
+            "call",
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager",
+            "CanSuspend",
+        ])
+        .is_some_and(|answer| matches!(answer.as_str(), "s \"yes\"" | "s \"challenge\"")),
+        Platform::Omarchy => crate::cmd::run(&["omarchy-toggle-enabled", "suspend-off"]).is_err(),
     }
 }
 

@@ -9,6 +9,7 @@ mod control;
 mod dialog;
 mod ext;
 mod fangraph;
+mod kit;
 mod live;
 mod paths;
 mod platform;

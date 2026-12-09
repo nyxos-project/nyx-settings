@@ -9,7 +9,8 @@ use crate::widgets::{self, Page};
 use crate::{cmd, paths, window};
 use gtk::prelude::*;
 
-/// One cleanup: a row whose size is worked out in the background.
+/// One cleanup: a row whose size is worked out in the background. `desc` is "short line|what
+/// it does", the second shown on hover.
 pub(crate) fn cleanup_row(
     g: &widgets::Group,
     title: &str,
@@ -23,7 +24,16 @@ pub(crate) fn cleanup_row(
     let control = widgets::hbox(12);
     control.append(&size);
     control.append(&b);
-    g.add(&widgets::row(title, desc, Some(control.upcast_ref())));
+    // The mockup keeps each row to a few words; what it does is on hover.
+    let (short, about) = match desc.split_once('|') {
+        Some((s, a)) => (s, a),
+        None => ("", desc),
+    };
+    let r = widgets::row(title, short, Some(control.upcast_ref()));
+    if !about.is_empty() {
+        r.set_tooltip_text(Some(about));
+    }
+    g.add(&r);
     let (b2, size2) = (b.clone(), size.clone());
     cmd::background(measure, move |bytes| {
         if bytes < (1 << 20) {
@@ -77,25 +87,21 @@ pub fn build(page: &Page) {
             if size == 0 {
                 continue;
             }
-            let bar = gtk::LevelBar::for_interval(0.0, 1.0);
-            bar.set_value(used as f64 / size as f64);
-            bar.set_hexpand(true);
-            bar.set_valign(gtk::Align::Center);
-            bar.add_css_class("part-usage");
-            bar.set_size_request(220, -1);
-            let free = widgets::label(&format!("{} free of {}", bytes_text(size.saturating_sub(used)), bytes_text(size)), "dim");
-            let control = widgets::vbox(4);
-            control.append(&bar);
-            control.append(&free);
-            let title = if m == "/" { "System".to_string() } else { p.title() };
-            g.add(&widgets::row(&title, &format!("{} · {}", udisks::fs_name(&c.fs), glib_escape(m)), Some(control.upcast_ref())));
+            // The mockup's line: where it's mounted, a bar, and what's free.
+            let r = widgets::row(&glib_escape(m), &udisks::fs_name(&c.fs), Some(&meter(used as f64 / size as f64, &format!("{} free", bytes_text(size.saturating_sub(used))))));
+            r.set_tooltip_text(Some(&format!("{} · {} used of {}", p.title(), bytes_text(used), bytes_text(size))));
+            g.add(&r);
         }
     }
 
-    let g = page.collapsible("Biggest folders in your home", false);
+    // The three biggest here, the rest a level down, and the home folder in Files.
+    let g = page.group("Biggest folders in your home");
     let list = widgets::vbox(0);
-    list.append(&widgets::row("Measuring…", "This can take a minute on a big home folder.", None));
+    list.append(&widgets::row("Measuring…", "", None));
     g.add(&list);
+    let open = gtk::Button::with_label("Open");
+    open.connect_clicked(|_| cmd::spawn(&["xdg-open", &paths::home().to_string_lossy()]));
+    g.add(&widgets::row("Open in Files", "", Some(open.upcast_ref())));
     let home = paths::home();
     let l2 = list.clone();
     cmd::background(
@@ -105,38 +111,46 @@ pub fn build(page: &Page) {
                 l2.remove(&c);
             }
             let top = found.first().map(|f| f.1).unwrap_or(1).max(1);
-            for (path, size) in found {
-                let name =
-                    std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(path.clone());
-                let bar = gtk::LevelBar::for_interval(0.0, 1.0);
-                bar.set_value(size as f64 / top as f64);
-                bar.set_size_request(160, -1);
-                bar.set_valign(gtk::Align::Center);
-                bar.add_css_class("part-usage");
-                let open = gtk::Button::from_icon_name("folder-open-symbolic");
-                open.add_css_class("flat");
-                open.set_tooltip_text(Some("Open"));
-                let p = path.clone();
-                open.connect_clicked(move |_| cmd::spawn(&["xdg-open", &p]));
-                let control = widgets::hbox(10);
-                control.append(&widgets::label(&bytes_text(size), "dim"));
-                control.append(&bar);
-                control.append(&open);
-                l2.append(&widgets::row(&name, &glib_escape(&path), Some(control.upcast_ref())));
+            let row = |path: &str, size: u64| {
+                let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(path.to_string());
+                let r = widgets::row(&glib_escape(&name), "", Some(&meter(size as f64 / top as f64, &bytes_text(size))));
+                r.set_tooltip_text(Some(path));
+                r
+            };
+            for (path, size) in found.iter().take(3) {
+                l2.append(&row(path, *size));
+            }
+            if found.len() > 3 {
+                let all = found.clone();
+                let (r, _) = widgets::nav_row(None, "More folders", "", &(found.len() - 3).to_string(), move || {
+                    let all = all.clone();
+                    widgets::subpage("Biggest folders in your home", 600, move |p| {
+                        let g = p.group("");
+                        for (path, size) in &all {
+                            let open = gtk::Button::with_label("Open");
+                            let p2 = path.clone();
+                            open.connect_clicked(move |_| cmd::spawn(&["xdg-open", &p2]));
+                            let end = widgets::hbox(12);
+                            end.append(&meter(*size as f64 / top as f64, &bytes_text(*size)));
+                            end.append(&open);
+                            g.add(&widgets::row(&glib_escape(path), "", Some(end.upcast_ref())));
+                        }
+                    });
+                });
+                l2.append(&r);
             }
         },
     );
     widgets::keywords("disk usage space largest biggest folders du");
 
     let g = page.group("Clean up");
-    g.note("Each one says how much it frees before you click.");
     crate::platform::system_cleanup(&g);
     let trash = paths::home().join(".local/share/Trash");
     let t2 = trash.clone();
     cleanup_row(
         &g,
         "Trash",
-        "Files you deleted in Files.",
+        "|Files you deleted in Files.",
         move || cleanup::folder_size(&t2),
         move |b| {
             let t = trash.clone();
@@ -160,7 +174,7 @@ pub fn build(page: &Page) {
     cleanup_row(
         &g,
         "Thumbnail cache",
-        "Small pictures of your files; they're made again as needed.",
+        "|Small pictures of your files; they're made again as needed.",
         move || cleanup::folder_size(&th2),
         move |b| {
             let t = thumbs.clone();
@@ -173,11 +187,28 @@ pub fn build(page: &Page) {
             );
         },
     );
-    let (r, _) = widgets::button_row("Old snapshots", "Snapshots of the system, on Boot &amp; Sign-in.", "Open", |_| {
-        window::navigate("boot")
-    });
-    g.add(&r);
+    // NyxOS has no snapshots: its earlier generations are the way back (above).
+    if crate::platform::PLATFORM == crate::platform::Platform::Omarchy {
+        let (r, _) = widgets::nav_row(None, "Boot snapshots", "On System → Boot", "", || window::navigate("boot"));
+        g.add(&r);
+    }
     widgets::keywords("clean cleanup free space cache pacman orphans journal logs trash thumbnails snapshots");
+}
+
+/// A bar of how full, with the amount after it, as the mockup's space rows.
+fn meter(fraction: f64, text: &str) -> gtk::Widget {
+    let b = widgets::hbox(12);
+    let bar = gtk::LevelBar::for_interval(0.0, 1.0);
+    bar.set_value(fraction.clamp(0.0, 1.0));
+    bar.set_size_request(150, -1);
+    bar.set_valign(gtk::Align::Center);
+    bar.add_css_class("part-usage");
+    b.append(&bar);
+    let l = widgets::label(text, "dim");
+    l.set_width_chars(10);
+    l.set_xalign(1.0);
+    b.append(&l);
+    b.upcast()
 }
 
 fn glib_escape(s: &str) -> String {
@@ -193,14 +224,14 @@ pub(crate) fn omarchy_rows(g: &widgets::Group) {
     cleanup_row(
         g,
         "Package cache",
-        "Downloaded copies of packages: keeps the newest of each, for going back after a bad update.",
+        "|Downloaded copies of packages: keeps the newest of each, for going back after a bad update.",
         cleanup::package_cache,
         |b| helper(&["clean-pkg-cache"], "Package cache cleaned.", b),
     );
     cleanup_row(
         g,
         "Packages nothing needs",
-        "Installed to support other packages that are gone now.",
+        "|Installed to support other packages that are gone now.",
         || cleanup::orphans().1,
         |b| {
             let names = cleanup::orphans().0;
@@ -220,7 +251,7 @@ pub(crate) fn omarchy_rows(g: &widgets::Group) {
     cleanup_row(
         g,
         "Old system logs",
-        "Keeps the newest 200 MB of the system journal.",
+        "Journal|Keeps the newest 200 MB of the system journal.",
         || cleanup::journal_extra(200 << 20),
         |b| helper(&["vacuum-journal", "200M"], "Old logs removed.", b),
     );

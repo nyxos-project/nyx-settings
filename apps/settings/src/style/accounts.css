@@ -43,7 +43,7 @@
 }
 
 .acc-fact-value {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .acc-facts flowboxchild {
@@ -122,12 +122,12 @@
 
 .acc-status.ok {
   color: @theme_success;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .acc-status.muted {
   color: @theme_text_tertiary;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .acc-status image {
@@ -146,7 +146,7 @@ window.settings-window button.acc-danger-text {
 
 .acc-card-name {
   font-size: 1.231em;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .acc-ability {
@@ -217,7 +217,7 @@ window.settings-window button.acc-danger-text {
 }
 
 .sgn-place {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .sgn-order {
@@ -249,7 +249,7 @@ window.settings-window button.acc-danger-text {
 
 .oac-status {
   font-size: 0.885em;
-  font-weight: 600;
+  font-weight: 500;
   color: @theme_dim_text;
 }
 
@@ -274,7 +274,7 @@ window.settings-window button.acc-danger-text {
 }
 
 .oac-source-name {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .oac-source-id {
@@ -323,7 +323,7 @@ window.settings-window button.oac-provider:hover {
 }
 
 .oac-crumb {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .oac-parts {
@@ -366,7 +366,7 @@ window.settings-window button.acc-small image {
 
 .rgn-now-ampm {
   color: @theme_dim_text;
-  font-weight: 600;
+  font-weight: 500;
   margin-bottom: 5px;
 }
 
@@ -395,7 +395,7 @@ window.settings-window button.acc-small image {
   border-radius: 999px;
   background: alpha(currentColor, 0.15);
   color: @theme_accent;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .acc-pill.bts-pill {

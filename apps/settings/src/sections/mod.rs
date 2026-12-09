@@ -10,6 +10,7 @@ use std::rc::Rc;
 pub mod about;
 pub mod account_icons;
 pub mod accounts;
+pub mod agents;
 pub mod ai;
 pub mod apps;
 pub mod arrange;
@@ -141,6 +142,8 @@ fn extension_group(category: &str) -> &'static str {
 fn extension_sections(fresh: bool) -> Vec<Section> {
     ext::all_pages(fresh)
         .into_iter()
+        // NyxOS has AI › Agents built in, over the same config.toml as Nyx Agents' page.
+        .filter(|r| !(nyxos_only() && r.section_id() == "agents.agents"))
         .map(|r| Section {
             id: intern(&r.section_id()),
             title: intern(&r.page.title),
@@ -156,12 +159,21 @@ fn extension_sections(fresh: bool) -> Vec<Section> {
         .collect()
 }
 
+fn agents_config() -> Vec<PathBuf> {
+    vec![paths::config_home().join("nyx-agents/config.toml")]
+}
+
 fn ai_config() -> Vec<PathBuf> {
     vec![paths::config_home().join("nyx-ai/settings.toml"), paths::config_home().join("nyx-ai/models.ini")]
 }
 
 fn assistant_config() -> Vec<PathBuf> {
     vec![paths::config_home().join("nyx-assistant/config.toml")]
+}
+
+/// Pages only NyxOS's sidebar has (Accounts' You and VPN tabs).
+fn nyxos_only() -> bool {
+    crate::platform::PLATFORM == crate::platform::Platform::NyxOS
 }
 
 fn always() -> bool {
@@ -563,6 +575,18 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
         },
         // ----- Accounts -----
         Section {
+            id: "you",
+            title: "You",
+            icon: "avatar-default-symbolic",
+            group: "Accounts",
+            description: "You, online accounts, VPN accounts, and people on this computer.",
+            keywords: "you profile me name picture password sign in account",
+            files: Vec::new,
+            build: Build::Native(crate::platform::nyxos::accounts::you_page),
+            visible: nyxos_only,
+            needs: &[],
+        },
+        Section {
             id: "accounts",
             title: "Users",
             icon: "system-users-symbolic",
@@ -596,6 +620,30 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             files: Vec::new,
             build: Build::Native(online_accounts::build),
             visible: always,
+            needs: &[],
+        },
+        Section {
+            id: "network-vpn",
+            title: "VPN",
+            icon: "network-vpn-symbolic",
+            group: "Connections",
+            description: "Connect, Tailscale, Tor, and tunnel options.",
+            keywords: "vpn connect tunnel kill switch tor wireguard openvpn nordvpn mullvad proton control center tile",
+            files: Vec::new,
+            build: Build::Native(vpn_accounts::network_page),
+            visible: nyxos_only,
+            needs: &[],
+        },
+        Section {
+            id: "vpn",
+            title: "VPN",
+            icon: "network-vpn-symbolic",
+            group: "Accounts",
+            description: "Add and manage VPN accounts.",
+            keywords: "vpn account provider nordvpn expressvpn proton pia mullvad surfshark windscribe wireguard openvpn import profile conf ovpn control center tile",
+            files: Vec::new,
+            build: Build::Native(vpn_accounts::page),
+            visible: nyxos_only,
             needs: &[],
         },
         // ----- Assistant & AI -----
@@ -682,6 +730,18 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             build: Build::Native(assistant::models::build),
             visible: always,
             needs: &["program:nyx-assistant"],
+        },
+        Section {
+            id: "agents",
+            title: "Agents",
+            icon: "utilities-terminal-symbolic",
+            group: "Assistant & AI",
+            description: "Coding agents: notifications, default agent, quotas.",
+            keywords: "agents coding claude codex cursor grok antigravity notifications quota usage session manager ai hub",
+            files: agents_config,
+            build: Build::Native(agents::build),
+            visible: nyxos_only,
+            needs: &[],
         },
         Section {
             id: "local-ai",

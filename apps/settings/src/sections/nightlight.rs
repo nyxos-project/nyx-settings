@@ -205,31 +205,6 @@ fn draw_scale(cr: &gtk::cairo::Context, p: &sketch::Pal, w: f64, h: f64, k: f64)
     }
 }
 
-/// A tile of a named warmth: its colour, name and kelvin.
-fn preset_button(name: &str, k: i64) -> gtk::ToggleButton {
-    let b = gtk::ToggleButton::new();
-    b.add_css_class("nl-preset");
-    let col = widgets::vbox(2);
-    let swatch = gtk::DrawingArea::new();
-    swatch.set_content_width(28);
-    swatch.set_content_height(14);
-    swatch.set_halign(gtk::Align::Center);
-    swatch.set_draw_func(move |_, cr, w, h| {
-        sketch::set(cr, kelvin_rgb(k as f64), 1.0);
-        sketch::rounded(cr, 0.0, 0.0, w as f64, h as f64, 7.0);
-        let _ = cr.fill();
-    });
-    col.append(&swatch);
-    for (text, class) in [(name.to_string(), "nl-preset-name"), (format!("{k} K"), "nl-preset-k")] {
-        let l = widgets::label(&text, class);
-        l.set_xalign(0.5);
-        col.append(&l);
-    }
-    b.set_child(Some(&col));
-    b.set_hexpand(true);
-    b
-}
-
 pub fn build(page: &Page) {
     let sched = Rc::new(RefCell::new(read_schedule()));
     let kelvin = Rc::new(Cell::new(sched.borrow().temperature as f64));
@@ -284,7 +259,7 @@ pub fn build(page: &Page) {
     );
 
     // The controls: right now, then the schedule.
-    let g = page.group("Now");
+    let g = page.group("Night Light");
     let warmth = sched.borrow().temperature;
     let sw = gtk::Switch::new();
     sw.set_active(on_now());
@@ -292,7 +267,7 @@ pub fn build(page: &Page) {
     g.add(&widgets::icon_row(
         "weather-clear-night-symbolic",
         "Night Light",
-        "Warm the screen colours right away.",
+        "",
         Some(sw.upcast_ref()),
     ));
 
@@ -338,14 +313,23 @@ pub fn build(page: &Page) {
             })));
         });
     }
-    g.add(&widgets::icon_row("display-brightness-symbolic", "Warmth", "Lower is warmer.", Some(slider_box.upcast_ref())));
+    g.add(&widgets::icon_row("display-brightness-symbolic", "Warmth", "", Some(slider_box.upcast_ref())));
     widgets::keywords("temperature kelvin warm");
 
-    // Named warmths, which set the slider.
-    let row = widgets::hbox(8);
-    row.add_css_class("nl-presets");
+    // Named warmths, which set the slider: chips under the card, as the mockup has them.
+    let row = widgets::hbox(6);
+    row.add_css_class("chip-row");
+    row.set_margin_top(10);
+    let mut first: Option<gtk::ToggleButton> = None;
     for (name, k) in PRESETS {
-        let b = preset_button(name, k);
+        let b = gtk::ToggleButton::with_label(name);
+        b.add_css_class("chip");
+        b.set_tooltip_text(Some(&format!("{k} K")));
+        if let Some(f) = &first {
+            b.set_group(Some(f));
+        } else {
+            first = Some(b.clone());
+        }
         let sc = slider.scale.clone();
         b.connect_clicked(move |b| {
             if b.is_active() {
@@ -356,34 +340,34 @@ pub fn build(page: &Page) {
         presets.borrow_mut().push((k, b));
     }
     mark_preset(warmth);
-    g.add(&row);
-
-    let g = page.group("Schedule");
     let times = widgets::vbox(0);
     times.set_sensitive(sched.borrow().on);
     let t2 = times.clone();
     let s3 = sched.clone();
-    let auto = gtk::Switch::new();
-    auto.set_active(sched.borrow().on);
-    auto.connect_active_notify(move |sw| {
-        let on = sw.is_active();
-        s3.borrow_mut().on = on;
-        t2.set_sensitive(on);
-        if let Err(e) = write_schedule(&s3.borrow()) {
-            window::toast(&format!("Couldn't save the schedule: {e}"));
-        }
-    });
-    g.add(&widgets::icon_row(
-        "alarm-symbolic",
-        "Turn on automatically",
-        "Every evening, and back to normal in the morning.",
-        Some(auto.upcast_ref()),
-    ));
+    times.set_visible(sched.borrow().on);
+    let options = vec![("manual".to_string(), "Manual".to_string()), ("custom".to_string(), "Custom times".to_string())];
+    let (r, _) = widgets::choice_row(
+        "Schedule",
+        "",
+        options,
+        if sched.borrow().on { "custom" } else { "manual" },
+        move |which| {
+            let on = which == "custom";
+            s3.borrow_mut().on = on;
+            t2.set_sensitive(on);
+            t2.set_visible(on);
+            if let Err(e) = write_schedule(&s3.borrow()) {
+                window::toast(&format!("Couldn't save the schedule: {e}"));
+            }
+        },
+    );
+    widgets::keywords("schedule automatic evening morning turn on automatically");
+    g.add(&r);
 
     for (label, evening) in [("Turns on at", true), ("Turns off at", false)] {
         let current = if evening { sched.borrow().evening.clone() } else { sched.borrow().morning.clone() };
         let s = sched.clone();
-        let (r, e) = widgets::entry_row(label, "24-hour time, like 20:30.", &current, "HH:MM", move |t| {
+        let (r, e) = widgets::entry_row(label, "", &current, "HH:MM", move |t| {
             let t = t.trim().to_string();
             if !valid_time(&t) {
                 window::toast("Use a 24-hour time like 20:30");
@@ -405,4 +389,5 @@ pub fn build(page: &Page) {
         times.append(&r);
     }
     g.add(&times);
+    g.wrapper.append(&row);
 }

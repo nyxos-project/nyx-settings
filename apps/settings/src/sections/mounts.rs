@@ -217,7 +217,9 @@ fn smb_dialog() {
     let ro = read_only_switch(&body);
     let test = gtk::Button::with_label("Test connection");
     test.set_halign(gtk::Align::Start);
-    body.append(&test);
+    if crate::platform::PLATFORM == crate::platform::Platform::Omarchy {
+        body.append(&test);
+    }
 
     let read = {
         let (server, share, user, pass, version, folder, on_demand, ro, name) = (
@@ -394,6 +396,46 @@ fn add_network(id: String, fstype: &'static str, source: String, dir: String, op
 
 // ---------- SSH folders ----------
 
+const SSH_PROGRAMS: &[(&str, &str)] = &[("ExecStartPre", "mkdir"), ("ExecStart", "sshfs"), ("ExecStop", "fusermount3")];
+
+/// Replace legacy paths in Settings-generated SSH services, preserving their arguments.
+fn resolve_ssh_programs(mut unit: String) -> anyhow::Result<String> {
+    for (directive, name) in SSH_PROGRAMS {
+        let old = format!("\n{directive}=/usr/bin/{name} ");
+        if unit.contains(&old) {
+            let program = cmd::unit_program(name)?;
+            unit = unit.replace(&old, &format!("\n{directive}={program} "));
+        }
+    }
+    Ok(unit)
+}
+
+fn repair_ssh_units(home: &std::path::Path) -> anyhow::Result<()> {
+    let mut changed = false;
+    let result = (|| -> anyhow::Result<()> {
+        for (id, _, _) in mounts::ssh_folders(home) {
+            let path = mounts::ssh_unit_dir(home).join(mounts::ssh_unit_name(&id));
+            if !path.symlink_metadata()?.is_file() {
+                continue;
+            }
+            let old = std::fs::read_to_string(&path)?;
+            if !old.lines().any(|line| line.starts_with("Description=SSH folder ") && line.ends_with(" (Settings)")) {
+                continue;
+            }
+            let unit = resolve_ssh_programs(old.clone())?;
+            if unit != old {
+                cmd::atomic_write(&path, &unit)?;
+                changed = true;
+            }
+        }
+        Ok(())
+    })();
+    if changed {
+        cmd::run(&["systemctl", "--user", "daemon-reload"])?;
+    }
+    result
+}
+
 fn ssh_dialog() {
     if !need("sshfs", "sshfs") {
         return;
@@ -410,8 +452,7 @@ fn ssh_dialog() {
     labelled(&body, "Folder here", &folder);
     let (f2, h2) = (folder.clone(), home.clone());
     name.connect_changed(move |e| f2.set_text(&h2.join("Remote").join(e.text().trim()).to_string_lossy()));
-    let note =
-        widgets::label("It signs in with your SSH key, so the other computer needs your public key (Users → SSH keys).", "dim");
+    let note = widgets::label("Add your public key to the account on the remote computer.", "dim");
     note.set_wrap(true);
     note.set_xalign(0.0);
     body.append(&note);
@@ -450,6 +491,10 @@ fn ssh_dialog() {
         let unit = match mounts::ssh_unit(&label, user, host, remote.text().trim(), &dir) {
             Ok(u) => u,
             Err(e) => return Some(e),
+        };
+        let unit = match resolve_ssh_programs(unit) {
+            Ok(unit) => unit,
+            Err(e) => return Some(format!("Couldn't set up the SSH folder: {e:#}")),
         };
         let id = mounts::slug(&label);
         let path = mounts::ssh_unit_dir(&home).join(mounts::ssh_unit_name(&id));
@@ -743,6 +788,16 @@ struct Ui {
 }
 
 pub fn build(page: &Page) {
+    if crate::platform::PLATFORM == crate::platform::Platform::NyxOS && cmd::present("sshfs") {
+        cmd::background(
+            || repair_ssh_units(&paths::home()),
+            |r| {
+                if let Err(e) = r {
+                    window::toast(&format!("Couldn't repair SSH folders: {e:#}"));
+                }
+            },
+        );
+    }
     if let (_, Some(notice)) = crate::platform::system_notice("mounts", "adding a network share") {
         page.body.append(&notice);
     }
@@ -769,28 +824,42 @@ pub fn build(page: &Page) {
     show(&ui, None);
 }
 
+/// The ways to add a mount: (icon, the mockup's name, its line, what it is, its dialog).
+const KINDS: [(&str, &str, &str, &str, fn()); 4] = [
+    ("drive-harddisk-symbolic", "Local disk", "Partition or whole drive", "A partition, mounted at a folder every time", || startup_dialog(None)),
+    ("folder-remote-symbolic", "NAS / Windows share", "SMB / CIFS", "Shared folders from a NAS or a Windows PC", smb_dialog),
+    ("network-workgroup-symbolic", "NFS share", "", "Shared folders from a Linux server or NAS", nfs_dialog),
+    ("utilities-terminal-symbolic", "SSH folder", "", "A folder on another computer you can sign in to", ssh_dialog),
+];
+
+/// The mockup's list: each mount with where it's from and how it stands, an Edit that
+/// shows it on the right, and Add a mount last.
 fn list(page: &Page, ui: &Rc<Ui>) {
     let g = page.group("Your mounts");
-    if ui.items.is_empty() {
-        g.add(&widgets::icon_row(
-            "folder-remote-symbolic",
-            "None yet",
-            "Mounts you add show here, with whether they're mounted now.",
-            None,
-        ));
-        return;
-    }
     for item in &ui.items {
         let m = &item.m;
-        let r = widgets::icon_row(
-            kind_icon(&m.kind),
+        let state = match status(&m.dir, &ui.now) {
+            State::Mounted => "Mounted",
+            State::Waiting => "When opened",
+            State::Not => "Not mounted",
+        };
+        let edit = gtk::Button::with_label("Edit");
+        let (ui2, dir) = (ui.clone(), m.dir.clone());
+        edit.connect_clicked(move |_| {
+            PICKED.with(|p| *p.borrow_mut() = Some(dir.clone()));
+            show(&ui2, None);
+        });
+        let r = widgets::row(
             &glib::markup_escape_text(&name_of(m)),
-            &glib::markup_escape_text(&format!("In {}", short_dir(&m.dir))),
-            Some(state_chip(status(&m.dir, &ui.now)).upcast_ref()),
+            &glib::markup_escape_text(&format!(
+                "{} · {state}",
+                if m.source.starts_with('/') { format!("In {}", short_dir(&m.dir)) } else { m.source.clone() }
+            )),
+            Some(edit.upcast_ref()),
         );
+        r.set_tooltip_text(Some(&format!("In {}", short_dir(&m.dir))));
         r.add_css_class("cn-click");
         r.set_cursor_from_name(Some("pointer"));
-        r.set_focusable(true);
         let (ui2, dir) = (ui.clone(), m.dir.clone());
         let click = gtk::GestureClick::new();
         click.connect_released(move |_, _, _, _| {
@@ -801,36 +870,39 @@ fn list(page: &Page, ui: &Rc<Ui>) {
         ui.rows.borrow_mut().push((m.dir.clone(), r.clone()));
         g.add(&r);
     }
+    // A plain button (so it gets the + glyph) that opens the kinds.
+    let add = gtk::Button::with_label("Add");
+    add.add_css_class("accent");
+    add.set_tooltip_text(Some(crate::platform::mounts_note()));
+    let menu = widgets::vbox(2);
+    let popover = gtk::Popover::new();
+    for (_, name, _, _, open) in KINDS {
+        let b = gtk::Button::with_label(name);
+        b.add_css_class("flat");
+        let pop = popover.clone();
+        b.connect_clicked(move |_| {
+            pop.popdown();
+            open();
+        });
+        menu.append(&b);
+    }
+    popover.set_child(Some(&menu));
+    popover.set_parent(&add);
+    let pop = popover.clone();
+    add.connect_clicked(move |_| pop.popup());
+    add.connect_destroy(move |_| popover.unparent());
+    let desc = if ui.items.is_empty() { "None yet" } else { "" };
+    g.add(&widgets::row("Add a mount", desc, Some(add.upcast_ref())));
+    widgets::keywords("add mount new share drive");
 }
 
 fn add_kinds(page: &Page) {
-    let g = page.plain_group("Add a mount");
-    g.note(crate::platform::mounts_note());
-    let grid = gtk::Grid::new();
-    grid.set_column_spacing(8);
-    grid.set_row_spacing(8);
-    grid.set_column_homogeneous(true);
-    let kinds: [(&str, &str, &str, fn()); 4] = [
-        ("drive-harddisk-symbolic", "Drive at startup", "A partition, mounted at a folder every time", || startup_dialog(None)),
-        ("folder-remote-symbolic", "Windows or NAS share", "SMB: shared folders from a NAS or a Windows PC", smb_dialog),
-        ("network-workgroup-symbolic", "NFS share", "Shared folders from a Linux server or NAS", nfs_dialog),
-        ("utilities-terminal-symbolic", "Folder over SSH", "A folder on another computer you can sign in to", ssh_dialog),
-    ];
-    for (i, (icon, title, tip, open)) in kinds.into_iter().enumerate() {
-        let b = gtk::Button::new();
-        b.add_css_class("cn-mt-kind");
-        b.set_tooltip_text(Some(tip));
-        let c = widgets::hbox(10);
-        c.append(&widgets::tile(icon));
-        let t = widgets::label(title, "cn-strong");
-        t.set_wrap(true);
-        t.set_xalign(0.0);
-        c.append(&t);
-        b.set_child(Some(&c));
-        b.connect_clicked(move |_| open());
-        grid.attach(&b, (i % 2) as i32, (i / 2) as i32, 1, 1);
+    let g = page.group("Kinds");
+    for (_, name, line, tip, open) in KINDS {
+        let (r, _) = widgets::nav_row(None, name, line, "", open);
+        r.set_tooltip_text(Some(tip));
+        g.add(&r);
     }
-    g.add(&grid);
 }
 
 fn system_own(page: &Page) {
@@ -844,7 +916,7 @@ fn system_own(page: &Page) {
     let (r, _) = widgets::nav_row(
         Some("system-lock-screen-symbolic"),
         "The system's own",
-        "Where Linux itself is mounted; Settings leaves these alone",
+        "Root, boot, and other fstab lines",
         &n,
         move || {
             let system = system.clone();
@@ -1087,7 +1159,7 @@ fn show(ui: &Rc<Ui>, part: Option<udisks::Part>) {
     };
     if m.kind == Kind::Ssh {
         let who = m.source.split_once(':').map_or(m.source.as_str(), |(w, _)| w);
-        opts.append(&fact_row("system-users-symbolic", "Signed in as", "With your SSH key (Users → SSH keys)", who));
+        opts.append(&fact_row("system-users-symbolic", "Signed in as", "With your SSH key", who));
     } else {
         opts.append(&fact_row("alarm-symbolic", "Mount when first opened", missing, on_off(m.on_demand())));
         opts.append(&fact_row(

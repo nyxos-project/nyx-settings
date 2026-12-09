@@ -17,13 +17,13 @@ use std::rc::Rc;
 
 /// (key, title, description, default seconds, longest minutes, name on the axis, icon)
 const TIMES: [(&str, &str, &str, i64, f64, &str, &str); 3] = [
-    ("lock", "Lock the screen after", "0 never locks on its own", 300, 60.0, "Lock", "system-lock-screen-symbolic"),
-    ("screen-off", "Turn the screen off after", "0 leaves it on", 360, 60.0, "Off", "video-display-symbolic"),
-    ("suspend", "Sleep after", "0 never; closing the lid still sleeps", 0, 120.0, "Sleep", "weather-clear-night-symbolic"),
+    ("lock", "Lock after", "0 is never", 300, 60.0, "Lock", "system-lock-screen-symbolic"),
+    ("screen-off", "Screen off after", "0 is never", 360, 60.0, "Off", "video-display-symbolic"),
+    ("suspend", "Sleep after", "0 is never; the lid still sleeps", 0, 120.0, "Sleep", "weather-clear-night-symbolic"),
 ];
 
-const STYLES: [(&str, &str); 4] =
-    [("circular", "Circular"), ("cyberpunk", "Cyberpunk"), ("minimal", "Minimal"), ("edge", "Edge glow")];
+const STYLES: [(&str, &str); 5] =
+    [("halo", "Halo"), ("circular", "Circular"), ("cyberpunk", "Cyberpunk"), ("minimal", "Minimal"), ("edge", "Edge glow")];
 
 /// The transient unit that holds an idle inhibitor while Stay awake is on.
 const AWAKE_UNIT: &str = "nyx-stay-awake";
@@ -289,9 +289,9 @@ pub fn build(page: &Page) {
             .collect(),
     );
     let current =
-        get("appearance", "lock-style").filter(|s| STYLES.iter().any(|(id, _)| id == s)).unwrap_or_else(|| "circular".into());
+        get("appearance", "lock-style").filter(|s| STYLES.iter().any(|(id, _)| id == s)).unwrap_or_else(|| "halo".into());
     let style: Rc<Cell<&'static str>> =
-        Rc::new(Cell::new(STYLES.iter().find(|(id, _)| *id == current).map(|(id, _)| *id).unwrap_or("circular")));
+        Rc::new(Cell::new(STYLES.iter().find(|(id, _)| *id == current).map(|(id, _)| *id).unwrap_or("halo")));
 
     // The picture: what happens when you walk away, as four screens and a time axis.
     let pv = page.split();
@@ -395,7 +395,7 @@ pub fn build(page: &Page) {
     pv.foot("emblem-ok-symbolic", "Saved as you change it. No password, no rebuild.");
 
     // The controls: the three times, the look, the ways in, and staying awake.
-    let g = page.group("When you're away");
+    let g = page.group("Timing");
     let scales: Rc<RefCell<Vec<gtk::Scale>>> = Rc::default();
     for (i, (key, title, desc, _, most, _, icon)) in TIMES.iter().enumerate() {
         let pending: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
@@ -464,7 +464,7 @@ pub fn build(page: &Page) {
     }
     axis.add_controller(drag);
 
-    let g = page.group("Look");
+    let g = page.group("On the lock screen");
     let dd = widgets::dropdown(&STYLES.iter().map(|(id, name)| (id.to_string(), name.to_string())).collect::<Vec<_>>(), &current);
     {
         let (style, pictures) = (style.clone(), pictures.clone());
@@ -484,12 +484,12 @@ pub fn build(page: &Page) {
     g.add(&widgets::icon_row(
         "view-reveal-symbolic",
         "Sign-in animation",
-        "While it checks your password, fingerprint or face",
+        "",
         Some(dd.upcast_ref()),
     ));
     let (r, _) = widgets::button_row(
         "Preview",
-        "Opens the lock screen in a window, without locking; the password there is “nyx”.",
+        "Password there is “nyx”",
         "Preview",
         {
             let style = style.clone();
@@ -524,8 +524,9 @@ pub fn build(page: &Page) {
     g.add(&widgets::icon_row(
         "weather-clear-symbolic",
         "Stay awake",
-        "Keeps the screen on and unlocked until you turn it off or sign out — for presentations and long downloads.",
+        "Screen on and unlocked until you turn it off",
         Some(sw.upcast_ref()),
     ));
     widgets::keywords("caffeine inhibit presentation");
+    page.plain_group("").add(&crate::kit::cross_links(&[("Lid, sleep, power button", "power"), ("Night Light", "nightlight")]));
 }

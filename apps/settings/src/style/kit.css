@@ -1,0 +1,741 @@
+/* The Settings mockup's controls and cards (docs/ux-mockups, css/mock.css), in the
+ * theme's tokens. Loaded last of Settings' sheets, so it has the final word on the
+ * shared controls; a page's own sheet styles what only that page has.
+ *
+ * Accent marks what's chosen (cards, chips, segments, switches); the section's
+ * colour (`currentColor` under `.section-<key>`) is only for page chrome and the
+ * preview's atmosphere. */
+
+/* ---------- Groups and rows ---------- */
+
+window.settings-window .group-title {
+  margin: 0 2px 8px;
+  font-size: 0.889em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: @theme_text_tertiary;
+}
+
+window.settings-window .split-controls > .settings-group + .settings-group,
+window.settings-window .settings-page > .settings-group + .settings-group {
+  margin-top: 14px;
+}
+
+window.settings-window .group-note {
+  margin: -4px 2px 8px;
+  font-size: 0.889em;
+  color: @theme_text_tertiary;
+}
+
+window.settings-window .settings-card {
+  padding: 0;
+}
+
+/* 48 px with the padding (GTK's min-height is the content's). */
+window.settings-window .settings-card .settings-option.card-row {
+  min-height: 26px;
+  padding: 11px 14px;
+}
+
+window.settings-window .settings-option.with-tile,
+window.settings-window .settings-card .settings-option.card-row.with-tile {
+  padding-left: 14px;
+}
+
+/* A row whose tile shows (the default apps) starts closer to the edge, as the mockup's. */
+window.settings-window .settings-card .settings-option.card-row.with-tile > .row-tile:not(:backdrop) {
+  margin-left: -4px;
+}
+
+/* Rows in a card are split by a full-width hairline. */
+window.settings-window .settings-card > .card-row + .card-row:not(.first-shown),
+window.settings-window .settings-card > * + .card-row:not(.first-shown) {
+  box-shadow: inset 0 1px 0 alpha(@theme_text, 0.055);
+}
+
+window.settings-window .settings-option-title {
+  font-weight: 500;
+}
+
+window.settings-window .settings-option-description {
+  margin-top: 2px;
+  font-size: 0.889em;
+  color: @theme_text_tertiary;
+}
+
+window.settings-window .row-value {
+  font-size: 0.889em;
+  color: @theme_text_tertiary;
+}
+
+window.settings-window .settings-option.nav-row:hover {
+  background: mix(@theme_card, @theme_accent, 0.06);
+}
+
+window.settings-window .settings-option.nav-row:active {
+  background: mix(@theme_card, @theme_text, 0.08);
+}
+
+window.settings-window .settings-option.nav-row image.chevron {
+  color: @theme_text_tertiary;
+  transition: -gtk-icon-transform 100ms ease-out, color 100ms ease-out;
+}
+
+window.settings-window .settings-option.nav-row:active image.chevron {
+  color: @theme_text;
+  -gtk-icon-transform: translateX(3px);
+}
+
+/* ---------- Buttons ----------
+ * Every kind shares one satin fill; they differ in rim, glow and text. */
+
+window.settings-window .settings-page button.text-button:not(.flat):not(.segment):not(.page-tab),
+window.settings-window .settings-page button.image-text-button:not(.flat):not(.segment),
+window.settings-window .preview-pane button.text-button:not(.flat),
+window.settings-window .preview-pane button.image-text-button:not(.flat),
+window.settings-window .settings-page button.satin,
+window.settings-window .settings-page dropdown > button,
+window.settings-window .settings-page menubutton:not(.flat) > button.text-button {
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: var(--nyx-radius-small);
+  border: 1px solid transparent;
+  background-image: linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07));
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.12), 0 1px 2px alpha(@theme_shadow, 0.4);
+  color: @theme_text;
+  font-weight: 500;
+  transition: background-image 100ms ease-out, box-shadow 100ms ease-out, color 100ms ease-out;
+}
+
+window.settings-window .settings-page button.text-button:not(.flat):not(.segment):not(.page-tab):hover,
+window.settings-window .settings-page button.image-text-button:not(.flat):not(.segment):hover,
+window.settings-window .preview-pane button.text-button:not(.flat):hover,
+window.settings-window .settings-page button.satin:hover,
+window.settings-window .settings-page dropdown > button:hover {
+  background-image: linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09));
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.16), 0 1px 2px alpha(@theme_shadow, 0.4);
+}
+
+window.settings-window .settings-page button.text-button:not(.flat):not(.segment):not(.page-tab):active,
+window.settings-window .settings-page button.image-text-button:not(.flat):not(.segment):active,
+window.settings-window .preview-pane button.text-button:not(.flat):active,
+window.settings-window .settings-page button.satin:active {
+  background-image: linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12));
+  box-shadow: inset 0 2px 5px alpha(@theme_shadow, 0.55);
+}
+
+/* A choice the page offers first: an accent rim. */
+window.settings-window .settings-page button.accent,
+window.settings-window .settings-page button.text-button.accent:not(.flat):not(.segment):not(.page-tab) {
+  border-color: alpha(@theme_accent, 0.7);
+  font-weight: 600;
+}
+
+window.settings-window .settings-page button.accent:hover {
+  border-color: @theme_accent;
+}
+
+/* The one main action: a firmer accent rim and a glow, never a solid fill. */
+window.settings-window .settings-page button.suggested-action,
+window.settings-window .settings-page button.text-button.suggested-action:not(.flat):not(.segment):not(.page-tab),
+window.settings-window .preview-pane button.suggested-action,
+window.settings-window .preview-pane button.text-button.suggested-action:not(.flat) {
+  border: 1.5px solid @theme_accent;
+  color: @theme_text;
+  font-weight: 700;
+  box-shadow: 0 0 0 1px alpha(@theme_accent, 0.28), 0 0 10px alpha(@theme_accent, 0.32), 0 1px 2px alpha(@theme_shadow, 0.4);
+}
+
+window.settings-window .settings-page button.suggested-action:hover,
+window.settings-window .settings-page button.text-button.suggested-action:not(.flat):not(.segment):not(.page-tab):hover,
+window.settings-window .preview-pane button.suggested-action:hover {
+  border-color: mix(@theme_accent, white, 0.15);
+  box-shadow: 0 0 0 1px alpha(@theme_accent, 0.35), 0 0 14px alpha(@theme_accent, 0.42), 0 1px 2px alpha(@theme_shadow, 0.4);
+}
+
+window.settings-window .settings-page button.destructive-action,
+window.settings-window .settings-page button.text-button.destructive-action:not(.flat):not(.segment):not(.page-tab),
+window.settings-window .preview-pane button.destructive-action,
+window.settings-window .preview-pane button.text-button.destructive-action:not(.flat) {
+  border-color: alpha(@theme_danger, 0.75);
+  color: @theme_danger;
+  font-weight: 600;
+}
+
+window.settings-window .settings-page button image,
+window.settings-window .preview-pane button image {
+  -gtk-icon-size: 14px;
+}
+
+/* A satin button's glyph is the accent; a danger one's red. */
+window.settings-window .settings-page button.image-text-button:not(.flat):not(.destructive-action) image {
+  color: @theme_accent;
+}
+
+window.settings-window .settings-page button.flat,
+window.settings-window .preview-pane button.flat {
+  min-height: 28px;
+  border-radius: var(--nyx-radius-small);
+  color: @theme_dim_text;
+}
+
+window.settings-window .settings-page button.flat:hover,
+window.settings-window .preview-pane button.flat:hover {
+  background: alpha(@theme_text, 0.06);
+  color: @theme_text;
+}
+
+window.settings-window .settings-page button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px alpha(@theme_accent, 0.28), 0 0 12px alpha(@theme_accent, 0.35);
+}
+
+/* "Back" at the top of a page opened from inside another. */
+window.settings-window button.back-button {
+  margin-bottom: 16px;
+  padding: 0 10px 0 6px;
+}
+
+/* ---------- Drop-downs and segmented controls ---------- */
+
+window.settings-window .settings-page dropdown > button {
+  padding: 0 8px 0 11px;
+}
+
+window.settings-window .settings-page dropdown > button arrow {
+  color: @theme_dim_text;
+  -gtk-icon-size: 12px;
+}
+
+window.settings-window .segmented {
+  padding: 2px;
+  border-radius: var(--nyx-radius-small);
+  background: alpha(@theme_text, 0.035);
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.06);
+  border-spacing: 2px;
+}
+
+window.settings-window .segmented button.segment {
+  min-height: 24px;
+  padding: 0 11px;
+  border-radius: 5px;
+  font-size: 0.889em;
+  font-weight: 500;
+}
+
+window.settings-window .segmented button.segment:checked {
+  background-image: linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.1));
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.14), 0 1px 2px alpha(@theme_shadow, 0.4);
+}
+
+/* ---------- Chips ---------- */
+
+window.settings-window .chip-row {
+  border-spacing: 6px;
+}
+
+window.settings-window button.chip,
+window.settings-window label.chip {
+  min-height: 26px;
+  padding: 0 11px;
+  border-radius: var(--nyx-radius-small);
+  background-image: linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07));
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.12);
+  color: @theme_dim_text;
+  font-size: 0.889em;
+  font-weight: 500;
+}
+
+window.settings-window label.chip {
+  min-height: 22px;
+  padding: 2px 9px;
+}
+
+/* A chosen chip is an Umbra tile in the accent. */
+window.settings-window button.chip:checked,
+window.settings-window button.chip.selected,
+window.settings-window label.chip.on {
+  background-image: radial-gradient(circle at 18% 10%, alpha(@theme_accent, 0.22), alpha(@theme_accent, 0) 75%),
+    linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.13), mix(@theme_bg, @theme_text, 0.04));
+  box-shadow: inset 0 0 0 1px alpha(@theme_accent, 0.3);
+  color: @theme_accent;
+  font-weight: 600;
+}
+
+/* ---------- Banner, hero, facts ---------- */
+
+window.settings-window button.kit-banner {
+  min-height: 0;
+  padding: 12px 14px;
+  border: none;
+  border-radius: var(--nyx-radius-card);
+  background: mix(@theme_card, @theme_accent, 0.12);
+  box-shadow: inset 0 0 0 1px alpha(@theme_accent, 0.28);
+  color: @theme_text;
+}
+
+window.settings-window button.kit-banner:active {
+  background: mix(@theme_card, @theme_accent, 0.08);
+}
+
+.kit-banner .banner-title {
+  font-weight: 600;
+}
+
+.kit-banner .banner-detail {
+  font-size: 0.889em;
+  color: @theme_text_tertiary;
+}
+
+.kit-hero {
+  padding: 16px;
+  border-radius: var(--nyx-radius-card);
+  background: @theme_card;
+}
+
+.kit-hero .hero-logo {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+  background-image: linear-gradient(145deg, mix(@theme_accent, white, 0.18), mix(@theme_accent, black, 0.1));
+}
+
+.kit-hero .hero-name {
+  font-size: 1.333em;
+  font-weight: 600;
+  color: @theme_accent;
+}
+
+.kit-hero .hero-detail {
+  font-size: 0.889em;
+  color: @theme_dim_text;
+}
+
+.kit-facts {
+  padding: 4px 2px 0;
+}
+
+.kit-facts .fact-key {
+  font-size: 0.815em;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: @theme_text_tertiary;
+}
+
+.kit-facts .fact-value {
+  margin-top: 3px;
+  font-weight: 500;
+}
+
+/* ---------- Choice cards: one of a few, as cards ---------- */
+
+window.settings-window button.choice-card {
+  min-height: 0;
+  padding: 12px;
+  border: none;
+  border-radius: var(--nyx-radius-card);
+  background: @theme_card;
+  background-image: none;
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.06);
+  color: @theme_text;
+  transition: background 100ms ease-out, box-shadow 100ms ease-out;
+}
+
+window.settings-window button.choice-card:hover {
+  background: mix(@theme_card, @theme_text, 0.03);
+}
+
+window.settings-window button.choice-card:active {
+  box-shadow: inset 0 1px 4px alpha(@theme_shadow, 0.5), inset 0 0 0 1px alpha(@theme_text, 0.06);
+}
+
+window.settings-window button.choice-card:checked,
+window.settings-window button.choice-card.on {
+  background: mix(@theme_card, @theme_accent, 0.12);
+  box-shadow: inset 0 0 0 1.5px @theme_accent;
+}
+
+.choice-card .choice-icon {
+  margin-bottom: 8px;
+  color: @theme_dim_text;
+  -gtk-icon-size: 18px;
+}
+
+.choice-card:checked .choice-icon,
+.choice-card.on .choice-icon {
+  color: @theme_accent;
+}
+
+.choice-card .choice-name {
+  font-weight: 600;
+}
+
+.choice-card .choice-about {
+  font-weight: 400;
+  font-size: 0.846em;
+  color: @theme_text_tertiary;
+}
+
+/* An action as a tile, tinted by what it does (Lock in the accent; Restart, Shut down red). */
+window.settings-window button.action-tile {
+  min-height: 0;
+  padding: 12px;
+  border: none;
+  border-radius: var(--nyx-radius-card);
+  background-color: mix(@theme_card, @theme_accent, 0.1);
+  background-image: radial-gradient(circle at 18% 10%, alpha(@theme_accent, 0.22), alpha(@theme_accent, 0) 75%);
+  box-shadow: inset 0 0 0 1px alpha(@theme_accent, 0.32);
+  color: @theme_text;
+  font-weight: 600;
+}
+
+window.settings-window button.action-tile image {
+  margin-bottom: 8px;
+  color: @theme_accent;
+  -gtk-icon-size: 18px;
+}
+
+window.settings-window button.action-tile.danger {
+  background-color: mix(@theme_card, @theme_danger, 0.1);
+  background-image: radial-gradient(circle at 18% 10%, alpha(@theme_danger, 0.22), alpha(@theme_danger, 0) 75%);
+  box-shadow: inset 0 0 0 1px alpha(@theme_danger, 0.32);
+  color: @theme_danger;
+}
+
+window.settings-window button.action-tile.danger image {
+  color: @theme_danger;
+}
+
+window.settings-window button.action-tile:active {
+  box-shadow: inset 0 1px 4px alpha(@theme_shadow, 0.5);
+}
+
+/* A device or account as a card: its glyph tile, name, what it is, and a mark. */
+window.settings-window .device-card {
+  padding: 12px 14px;
+  border-radius: var(--nyx-radius-card);
+  background: @theme_card;
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.06);
+}
+
+window.settings-window button.device-card {
+  min-height: 0;
+  border: none;
+  background-image: none;
+  color: @theme_text;
+}
+
+window.settings-window button.device-card:checked,
+window.settings-window .device-card.on,
+window.settings-window .device-card.selected {
+  background: mix(@theme_card, @theme_accent, 0.12);
+  box-shadow: inset 0 0 0 1.5px @theme_accent;
+}
+
+.device-card .device-glyph,
+.umbra-glyph {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 10px;
+  background-image: radial-gradient(circle at 18% 10%, alpha(@theme_accent, 0.22), alpha(@theme_accent, 0) 75%),
+    linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.13), mix(@theme_bg, @theme_text, 0.04));
+  box-shadow: inset 0 0 0 1px alpha(@theme_accent, 0.3);
+  color: @theme_accent;
+  font-weight: 700;
+}
+
+.device-card .device-glyph image,
+.umbra-glyph image {
+  -gtk-icon-size: 16px;
+}
+
+window.settings-window .plain-list > .settings-option.device-card {
+  padding: 12px 14px;
+}
+
+.device-card .device-name {
+  font-weight: 600;
+}
+
+.device-card .device-detail {
+  font-size: 0.889em;
+  color: @theme_text_tertiary;
+}
+
+.device-card .device-mark {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: alpha(@theme_text, 0.06);
+  color: @theme_text_tertiary;
+  font-size: 0.815em;
+  font-weight: 600;
+}
+
+.device-card:checked .device-mark,
+.device-card.on .device-mark {
+  background: alpha(@theme_accent, 0.16);
+  color: @theme_accent;
+}
+
+/* A way to sign in as a card: ready ones have an accent rim, missing ones a dim icon. */
+.auth-card {
+  padding: 14px;
+  border-radius: var(--nyx-radius-card);
+  background: @theme_card;
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.06);
+}
+
+window.settings-window .settings-option.auth-card {
+  padding: 14px;
+  border-radius: var(--nyx-radius-card);
+  background: @theme_card;
+}
+
+window.settings-window .settings-option.auth-card .row-tile.auth-icon {
+  min-width: 28px;
+  min-height: 28px;
+}
+
+window.settings-window .settings-option.auth-card.missing .row-tile {
+  opacity: 0.55;
+}
+
+.auth-card.ready {
+  box-shadow: inset 0 0 0 1px alpha(@theme_accent, 0.35);
+}
+
+.auth-card .auth-icon {
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 8px;
+  background-image: radial-gradient(circle at 18% 10%, alpha(@theme_accent, 0.28), alpha(@theme_accent, 0) 75%);
+  background-color: alpha(@theme_accent, 0.14);
+  box-shadow: inset 0 0 0 1px alpha(@theme_accent, 0.32);
+  color: @theme_accent;
+}
+
+.auth-card .auth-icon > image {
+  -gtk-icon-size: 15px;
+}
+
+.auth-card.missing .auth-icon {
+  opacity: 0.55;
+}
+
+.auth-card .auth-name {
+  font-weight: 600;
+}
+
+.auth-card .auth-detail {
+  font-size: 0.889em;
+  color: @theme_text_tertiary;
+}
+
+/* ---------- On the preview's stage ---------- */
+
+/* The one-sentence "what this does" on a teaching preview. */
+.stage-consequence {
+  font-size: 1.111em;
+  font-weight: 600;
+}
+
+.stage-line {
+  color: @theme_dim_text;
+}
+
+.rich-card {
+  border-radius: 12px;
+  background: alpha(@theme_text, 0.035);
+  box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.05);
+}
+
+.rich-card > .rich-row {
+  min-height: 28px;
+  padding: 8px 14px;
+}
+
+.rich-card > .rich-row + .rich-row {
+  box-shadow: inset 0 1px 0 alpha(@theme_text, 0.055);
+}
+
+.rich-row .rich-name {
+  font-weight: 500;
+}
+
+.rich-row .rich-detail {
+  font-size: 0.889em;
+  color: @theme_text_tertiary;
+}
+
+.rich-metric {
+  padding: 12px 10px;
+  border-radius: 12px;
+  background: alpha(@theme_text, 0.04);
+}
+
+.rich-metric .metric-value {
+  font-size: 1.481em;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.rich-metric .metric-label {
+  font-size: 0.815em;
+  color: @theme_text_tertiary;
+}
+
+.rich-hero {
+  padding: 18px 12px 8px;
+}
+
+.rich-hero .hero-big {
+  font-size: 2.074em;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.rich-hero .hero-sub {
+  font-size: 0.926em;
+  color: @theme_text_tertiary;
+}
+
+/* A step on the way somewhere: a dot in the section's colour, a name, where it goes. */
+.route-step {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: alpha(@theme_text, 0.03);
+}
+
+.route-step .route-dot {
+  min-width: 10px;
+  min-height: 10px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 0 3px alpha(currentColor, 0.22);
+}
+
+.route-step .route-name {
+  font-weight: 600;
+  color: @theme_text;
+}
+
+.route-step .route-detail {
+  font-size: 0.889em;
+  color: @theme_text_tertiary;
+}
+
+/* A thin bar of how full something is. */
+levelbar.kit-bar > trough {
+  min-height: 8px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: alpha(@theme_text, 0.08);
+}
+
+levelbar.kit-bar > trough > block {
+  min-height: 8px;
+  border: none;
+  border-radius: 999px;
+}
+
+levelbar.kit-bar > trough > block.filled {
+  background: @theme_accent;
+}
+
+levelbar.kit-bar > trough > block.empty {
+  background: transparent;
+}
+
+.chart-card {
+  padding: 12px 14px;
+  border-radius: var(--nyx-radius-card);
+  background: @theme_card;
+}
+
+.chart-card .chart-title {
+  font-weight: 600;
+}
+
+.chart-card .chart-meta {
+  font-size: 0.889em;
+  color: @theme_text_tertiary;
+}
+
+.cross-links {
+  margin-top: 4px;
+  border-spacing: 8px;
+}
+
+/* ---------- The list under the search field ---------- */
+
+popover.search-pop > contents {
+  padding: 10px;
+  border-radius: 12px;
+  background: mix(@theme_bg, @theme_card, 0.6);
+  box-shadow: 0 24px 60px alpha(black, 0.55), inset 0 0 0 1px alpha(white, 0.08);
+}
+
+.search-pop-head {
+  padding: 4px 8px 8px;
+  font-size: 0.815em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: @theme_text_tertiary;
+}
+
+popover.search-pop button.search-hit-row {
+  min-height: 0;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+
+popover.search-pop button.search-hit-row:hover {
+  background: mix(@theme_bg, @theme_accent, 0.08);
+}
+
+.search-hit-title {
+  font-weight: 600;
+  color: @theme_text;
+}
+
+.search-hit-where {
+  font-weight: 400;
+  font-size: 0.889em;
+  color: @theme_text_tertiary;
+}
+
+.search-pop-foot {
+  padding: 8px 8px 2px;
+  font-size: 0.815em;
+  color: @theme_text_tertiary;
+}
+
+.search-pop-empty {
+  padding: 16px;
+  color: @theme_text_tertiary;
+}
+
+/* The default apps' tiles, each in the mockup's colour for its kind of app. */
+window.settings-window .row-tile.app-tone-blue { color: #3d8ae8; }
+window.settings-window .row-tile.app-tone-green { color: #59d45b; }
+window.settings-window .row-tile.app-tone-teal { color: #3cc4c9; }
+window.settings-window .row-tile.app-tone-lime { color: #9ece6a; }
+window.settings-window .row-tile.app-tone-yellow { color: #eeb43f; }
+window.settings-window .row-tile.app-tone-violet { color: #8b6cf0; }
+window.settings-window .row-tile.app-tone-magenta { color: #c95fc6; }
+window.settings-window .row-tile.app-tone-orange { color: #f5875a; }
+window.settings-window .row-tile.app-tone-red { color: #f2655f; }
+window.settings-window .row-tile.app-tone-grey { color: #9ea2bf; }
+window.settings-window .row-tile.app-tone-sky { color: #7dcfff; }
+
+/* On a preview's stage too, the main action is a rim and a glow, not a solid fill. */
+window.settings-window .preview-pane button.suggested-action {
+  background-color: alpha(@theme_accent, 0.08);
+  background-image: none;
+}

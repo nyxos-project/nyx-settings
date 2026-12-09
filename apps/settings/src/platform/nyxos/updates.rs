@@ -629,99 +629,76 @@ pub fn page(page: &Page) {
     let foot = pv.foot("dialog-information-symbolic", "Your own apps have their own history.");
     pages::foot_end(&foot, &undo_button("updates"));
 
-    // What's waiting, and Update Everything.
-    let g = page.plain_group("");
-    let ready = widgets::hbox(14);
-    ready.add_css_class("preview-card");
-    ready.add_css_class("nx2-upd-ready");
-    let badge = gtk::Overlay::new();
-    let tile = widgets::tile("software-update-available-symbolic");
-    tile.add_css_class("nx2-upd-badge");
-    badge.set_child(Some(&tile));
-    let count = widgets::label("", "nx2-upd-count");
-    count.set_halign(gtk::Align::End);
-    count.set_valign(gtk::Align::Start);
-    count.set_visible(false);
-    badge.add_overlay(&count);
-    badge.set_valign(gtk::Align::Center);
-    ready.append(&badge);
-    let text = widgets::vbox(2);
-    text.set_hexpand(true);
-    text.set_valign(gtk::Align::Center);
-    let title = widgets::label("Checking for updates…", "nx2-upd-title");
-    title.set_wrap(true);
-    text.append(&title);
-    let sub = widgets::label(&super::version(), "nx2-dim");
-    sub.set_wrap(true);
-    text.append(&sub);
-    ready.append(&text);
-    let everything = gtk::Button::with_label("Update Everything");
-    everything.add_css_class("suggested-action");
-    everything.set_valign(gtk::Align::Center);
-    everything.set_sensitive(!busy());
-    everything.connect_clicked(|b| {
-        b.set_sensitive(false);
-        update(&[], "Updating everything. This can take a while.");
-    });
-    ready.append(&everything);
-    let holder = widgets::stacked_row("", "", ready.upcast_ref());
-    holder.add_css_class("bare");
-    widgets::keywords("update upgrade nixos flake channel everything");
-    g.add(&holder);
-    let line = widgets::hbox(8);
-    line.add_css_class("nx2-upd-checked");
-    let mark = gtk::Image::from_icon_name("emblem-synchronizing-symbolic");
-    line.append(&mark);
-    let checked_text = widgets::label("Checking for updates…", "nx2-dim");
-    checked_text.set_wrap(true);
-    checked_text.set_hexpand(true);
-    line.append(&checked_text);
-    let check = pages::link("Check now");
-    check.set_sensitive(false);
-    check.connect_clicked(|b| {
-        b.set_sensitive(false);
-        window::rebuild("updates");
-    });
-    line.append(&check);
-    g.add(&line);
-    let notes = widgets::label("", "group-note");
-    notes.set_wrap(true);
-    notes.set_visible(false);
-    g.add(&notes);
-
-    // The four kinds, each a row with its update setting; each opens with everything in it.
-    let g = pages::head_group(page, "Four kinds", &[pages::head_note("When there's an update").upcast_ref()], true);
-    let mut kinds: Vec<(&'static str, gtk::Label)> = Vec::new();
+    // The mockup's list: each kind with its button (filled in once checked), automatic
+    // updates, and the history. Each kind's row opens everything in it.
+    let g = page.group("");
+    let mut kinds: Vec<(&'static str, gtk::Label, gtk::Button)> = Vec::new();
     for (kind, title, what) in KINDS {
-        let current = text_setting(policy_key(kind)).unwrap_or_else(|| default_policy(kind).to_string());
-        let choices = policies(kind);
-        let dd = widgets::dropdown(&choices, &current);
-        dd.connect_selected_notify(move |d| {
-            if let Some((id, _)) = choices.get(d.selected() as usize) {
-                set_text_setting(policy_key(kind), id.clone());
-            }
-        });
-        let end = widgets::hbox(8);
-        end.append(&dd);
-        let chevron = gtk::Image::from_icon_name("go-next-symbolic");
-        chevron.add_css_class("chevron");
-        end.append(&chevron);
-        let r = widgets::icon_row(kind_icon(kind), title, "Checking for updates…", Some(end.upcast_ref()));
+        let short = match kind {
+            "apps" => "Apps",
+            "tools" => "Developer tools",
+            _ => title,
+        };
+        let b = gtk::Button::with_label("Check");
+        b.set_sensitive(false);
+        let r = widgets::row(short, "Checking…", Some(b.upcast_ref()));
+        r.set_tooltip_text(Some(what));
         r.add_css_class("nav-row");
         r.set_cursor_from_name(Some("pointer"));
         let click = gtk::GestureClick::new();
         let c = checked.clone();
         click.connect_released(move |_, _, _, _| kind_page(kind, title, what, c.clone()));
         r.add_controller(click);
-        widgets::keywords("automatic updates policy notify check install");
+        widgets::keywords("update upgrade check install firmware apps tools system");
         let summary = pages::description_of(r.upcast_ref()).unwrap_or_else(|| gtk::Label::new(None));
         g.add(&r);
-        kinds.push((kind, summary));
+        kinds.push((kind, summary, b));
     }
+    let auto = |kind: &str| text_setting(policy_key(kind)).unwrap_or_else(|| default_policy(kind).to_string()) == "auto";
+    let (r, _) = widgets::switch_row("Automatic updates", "", auto("apps") && auto("tools"), |on| {
+        for kind in ["apps", "tools"] {
+            set_text_setting(policy_key(kind), if on { "auto" } else { "notify" }.to_string());
+        }
+    });
+    r.set_tooltip_text(Some("Apps and developer tools install by themselves. The system and firmware always ask first."));
+    widgets::keywords("automatic updates install auto");
+    g.add(&r);
+    let (r, _) = widgets::nav_row(None, "History", "Go back to a generation", "", || {
+        widgets::subpage("Update history", 620, history);
+    });
+    widgets::keywords("update history log rollback undo previous generation revert recovery");
+    g.add(&r);
 
-    // The update settings and the history, each a level down.
-    let g = page.group("");
-    pages::gap(&g);
+    // Everything at once, when it was checked, and the settings.
+    let g = page.group("More");
+    let everything = gtk::Button::with_label("Update");
+    everything.set_sensitive(!busy());
+    everything.connect_clicked(|b| {
+        b.set_sensitive(false);
+        update(&[], "Updating everything. This can take a while.");
+    });
+    let r = widgets::row("Update everything", "Checking for updates…", Some(everything.upcast_ref()));
+    let title = pages::description_of(r.upcast_ref()).unwrap_or_else(|| gtk::Label::new(None));
+    widgets::keywords("update upgrade nixos flake channel everything");
+    g.add(&r);
+    let mark = gtk::Image::from_icon_name("emblem-synchronizing-symbolic");
+    let check = gtk::Button::with_label("Check now");
+    check.set_sensitive(false);
+    check.connect_clicked(|b| {
+        b.set_sensitive(false);
+        window::rebuild("updates");
+    });
+    let end = widgets::hbox(10);
+    mark.set_visible(false);
+    end.append(&mark);
+    end.append(&check);
+    let r = widgets::row("Last checked", "Checking for updates…", Some(end.upcast_ref()));
+    let checked_text = pages::description_of(r.upcast_ref()).unwrap_or_else(|| gtk::Label::new(None));
+    g.add(&r);
+    let notes = widgets::label("", "group-note");
+    notes.set_wrap(true);
+    notes.set_visible(false);
+    g.top(&notes);
     let mut said = vec![
         if setting("check", true) { "Daily check" } else { "No daily check" }.to_string(),
         if setting("notify", true) { "notify" } else { "no notifications" }.to_string(),
@@ -730,24 +707,10 @@ pub fn page(page: &Page) {
         Some(t) => format!("install at {t}"),
         None => "install when found".into(),
     });
-    let (r, _) = widgets::nav_row(Some("preferences-system-symbolic"), "Update settings", &said.join(" · "), "", || {
+    let (r, _) = widgets::nav_row(None, "Update settings", &said.join(" · "), "", || {
         widgets::subpage("Update settings", 600, settings);
     });
-    widgets::keywords("automatic updates check notify metered firmware schedule time night");
-    g.add(&r);
-    let recent = read_history(6);
-    let desc = match recent.first() {
-        None => "Nothing has been updated yet".to_string(),
-        Some(e) => {
-            let failed = recent.iter().filter(|e| e.result == "failed").count();
-            let failed = if failed > 0 { format!(" · {failed} of the last {} failed", recent.len()) } else { String::new() };
-            format!("Last: {}{failed}", short_date(e.time))
-        }
-    };
-    let (r, _) = widgets::nav_row(Some("document-open-recent-symbolic"), "Update history", &desc, "", || {
-        widgets::subpage("Update history", 620, history);
-    });
-    widgets::keywords("update history log rollback undo previous generation revert recovery");
+    widgets::keywords("automatic updates check notify metered firmware schedule time night policy");
     g.add(&r);
 
     cmd::run_async(&["nyx-system", "update", "status", "--json"], move |r| {
@@ -757,7 +720,7 @@ pub fn page(page: &Page) {
             checked_text.set_text("Updates couldn't be checked. Try again later, or run nyx update in a terminal.");
             mark.set_icon_name(Some("dialog-warning-symbolic"));
             title.set_text("Not checked");
-            for (_, summary) in &kinds {
+            for (_, summary, _) in &kinds {
                 summary.set_text("Not checked");
             }
             return;
@@ -770,11 +733,34 @@ pub fn page(page: &Page) {
         });
         mark.set_icon_name(Some(if s.offline { "dialog-warning-symbolic" } else { "emblem-ok-symbolic" }));
         let mut waiting = 0;
-        for (kind, summary) in &kinds {
+        for (kind, summary, button) in &kinds {
             let (text, has) = kind_summary(&s, kind);
-            summary.set_text(&text);
+            // A few words on the row; all of it on hover.
+            summary.set_text(text.split(". ").next().unwrap_or(&text).trim_end_matches('.'));
+            summary.set_tooltip_text(Some(&text));
             if has {
                 summary.add_css_class("nx2-upd-has");
+            }
+            let k: &'static str = kind;
+            button.set_sensitive(!busy());
+            if has {
+                button.set_label(if k == "firmware" { "Install" } else { "Update" });
+                if k == "system" {
+                    button.add_css_class("suggested-action");
+                }
+                button.connect_clicked(move |b| {
+                    b.set_sensitive(false);
+                    if k == "firmware" {
+                        update(&["firmware"], "Updating firmware. Keep the computer on and plugged in.");
+                    } else {
+                        update(&[k], "Updating…");
+                    }
+                });
+            } else {
+                button.connect_clicked(|b| {
+                    b.set_sensitive(false);
+                    window::rebuild("updates");
+                });
             }
             if !s.policies.get(*kind).is_some_and(|p| p == "off") {
                 waiting += s.targets.iter().filter(|t| t.category == *kind && t.available.is_some()).count();
@@ -786,10 +772,8 @@ pub fn page(page: &Page) {
             1 => "1 update is ready".to_string(),
             n => format!("{n} updates are ready"),
         });
-        if waiting > 0 {
-            count.set_text(&waiting.to_string());
-            count.set_visible(true);
-            sub.set_text(&format!("{}{}", super::version(), if restart { " · a restart after" } else { "" }));
+        if waiting > 0 && restart {
+            title.set_text(&format!("{} · a restart after", title.text()));
         }
         let other: Vec<&String> = s.status.notes.iter().filter(|n| !n.starts_with("Firmware:")).collect();
         if !other.is_empty() {
@@ -910,6 +894,47 @@ fn history_row(e: &HistoryEntry) -> gtk::Box {
     r
 }
 
+/// What's waiting to update, for Software's overview: each target's name and kind, and
+/// when it was checked; `None` when it couldn't be checked.
+pub fn waiting(done: impl FnOnce(Option<(Vec<(String, String)>, i64)>) + 'static) {
+    cmd::run_async(&["nyx-system", "update", "status", "--json"], move |r| {
+        let Some(s) = r.ok().and_then(|t| serde_json::from_str::<Status>(&t).ok()) else { return done(None) };
+        let off = |kind: &str| s.policies.get(kind).is_some_and(|p| p == "off");
+        let list = s
+            .targets
+            .iter()
+            .filter(|t| t.available.is_some() && !off(&t.category))
+            .map(|t| (t.name.clone(), t.category.clone()))
+            .collect();
+        done(Some((list, s.last_checked)))
+    });
+}
+
+/// The last `n` updates that changed something: what changed (or what was asked, when
+/// it doesn't say), and when.
+pub fn recent(n: usize) -> Vec<(String, i64)> {
+    read_history(n * 3)
+        .into_iter()
+        .filter(|e| !matches!(e.result.as_str(), "failed" | "current" | "rolled-back"))
+        .take(n)
+        .map(|e| {
+            let names: Vec<&str> = e.changes.iter().filter_map(|c| c["name"].as_str()).collect();
+            let what = match names.len() {
+                0 => {
+                    let mut r = e.request.clone();
+                    if let Some(f) = r.get_mut(0..1) {
+                        f.make_ascii_uppercase();
+                    }
+                    r
+                }
+                1 | 2 => names.join(", "),
+                n => format!("{}, {} and {} more", names[0], names[1], n - 2),
+            };
+            (what, e.time)
+        })
+        .collect()
+}
+
 fn read_history(n: usize) -> Vec<HistoryEntry> {
     cmd::read(&["nyx-system", "update", "history", &n.to_string(), "--json"])
         .ok()
@@ -965,6 +990,15 @@ fn set_setting(key: &'static str, on: bool) {
 
 /// The daily check and what it does.
 pub fn settings(page: &Page) {
+    // What each kind does when there's an update.
+    let g = page.group("When there's an update");
+    for (kind, title, what) in KINDS {
+        let current = text_setting(policy_key(kind)).unwrap_or_else(|| default_policy(kind).to_string());
+        let choices = policies(kind);
+        let (r, _) = widgets::choice_row(title, what, choices, &current, move |id| set_text_setting(policy_key(kind), id));
+        widgets::keywords("automatic updates policy notify check install");
+        g.add(&r);
+    }
     let g = page.group("Update Settings");
     let rows: [(&'static str, &str, &str, bool); 4] = [
         ("check", "Check daily", "Look for updates once a day, in the background. Off turns every kind off.", true),

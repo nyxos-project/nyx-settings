@@ -1,5 +1,6 @@
-//! NyxOS's sidebar: its twelve categories, the pages it names its own way, and the
-//! pages that are its own (the system pages, and Accounts).
+//! NyxOS's sidebar: its fourteen categories (the Settings mockup's), the pages it names
+//! its own way, the pages it opens from inside another (a drill-in under that page's
+//! tab), and the pages that are its own (the system pages, and Accounts).
 
 use crate::sections::{Build, Section};
 
@@ -15,41 +16,82 @@ pub const GROUPS: &[&str] = &[
     "Power",
     "Security",
     "Apps & Defaults",
+    "AI",
     "Storage & Backup",
     "System",
 ];
 
+/// What a category holds, under its name in the sidebar.
+pub fn group_blurb(group: &str) -> Option<&'static str> {
+    Some(match group {
+        "" => "This computer and updates",
+        "Accounts" => "You, online, VPN",
+        "Appearance" => "Theme, windows",
+        "Displays" => "Screens, night light",
+        "Desktop" => "Bar, Dock, Windows",
+        "Input" => "Keyboard, mouse, shortcuts",
+        "Network" => "Wi-Fi, VPN, devices",
+        "Sound" => "Volume and devices",
+        "Power" => "Battery and profiles",
+        "Security" => "Sign-in, lock screen",
+        "Apps & Defaults" => "Defaults, software, extensions",
+        "AI" => "Assistant, Agents, AI Core",
+        "Storage & Backup" => "Disk manager, mounts",
+        "System" => "Time, boot, updates",
+        _ => return None,
+    })
+}
+
 /// A page's category, from its id, or else from the group it was written for.
 pub fn group(id: &str, group: &'static str) -> &'static str {
     match id {
-        "online-accounts" | "accounts" => "Accounts",
+        "you" | "online-accounts" | "vpn" | "accounts" => "Accounts",
         "theme" | "look" => "Appearance",
         "displays" | "nightlight" => "Displays",
         "nyx-bar" | "bar" | "plugins" | "dock" | "switcher" | "control-center" | "notifications" | "workspaces"
         | "workspace-profiles" | "rules" | "capture" => "Desktop",
         "keyboard" | "mouse" | "trackpad" | "keybindings" => "Input",
-        "wifi" | "bluetooth" | "devices" | "network" | "sharing" => "Network",
+        "wifi" | "network-vpn" | "bluetooth" | "devices" | "network" | "sharing" => "Network",
         "audio" => "Sound",
         "power" => "Power",
         "sign-in" | "idle" => "Security",
         "apps" | "software" | "extensions" => "Apps & Defaults",
         "disks" | "mounts" => "Storage & Backup",
         "region" | "boot" | "services" | "printers" | "updates" | "about" => "System",
+        // Extensions land where their pages belong, not in a catch-all.
+        _ if id.starts_with("asus.") => "Power",
+        _ if id.starts_with("logitech.") => "Input",
+        _ if id.starts_with("agents.") => "AI",
         _ => match group {
             "" => "",
             "Connections" => "Network",
             "Personalization" => "Appearance",
-            "Assistant & AI" => "Apps & Defaults",
+            "Assistant & AI" => "AI",
             "Hardware" => "System",
             other => other,
         },
     }
 }
 
-/// The pages each category opens with, in order (their names make its line in the
-/// sidebar); the rest follow in the order they're written.
+/// Pages opened from inside another page's tab (a row that drills in), not tabs of
+/// their own: the tab they belong to.
+pub fn parent(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "plugins" => "nyx-bar",
+        "workspace-profiles" => "workspaces",
+        "assistant-appearance" | "assistant-voice" | "assistant-permissions" | "assistant-activity"
+        | "assistant-performance" | "assistant-models" => "assistant",
+        "local-ai-models" => "local-ai",
+        _ => return None,
+    })
+}
+
+/// The pages each category opens with, in order (its tabs); the rest follow in the
+/// order they're written.
 const FIRST: &[&str] = &[
+    "you",
     "online-accounts",
+    "vpn",
     "accounts",
     "theme",
     "look",
@@ -57,29 +99,38 @@ const FIRST: &[&str] = &[
     "nightlight",
     "nyx-bar",
     "bar",
-    "plugins",
     "dock",
     "switcher",
+    "control-center",
+    "notifications",
+    "workspaces",
+    "rules",
+    "capture",
     "keyboard",
     "mouse",
     "trackpad",
     "keybindings",
+    "network",
     "wifi",
+    "network-vpn",
     "bluetooth",
     "devices",
-    "network",
+    "sharing",
     "sign-in",
     "idle",
     "apps",
     "software",
     "extensions",
-    "mounts",
+    "assistant",
+    "agents",
+    "local-ai",
     "disks",
+    "mounts",
     "region",
     "boot",
+    "updates",
     "services",
     "printers",
-    "updates",
     "about",
 ];
 
@@ -91,22 +142,74 @@ fn never() -> bool {
 pub fn apply(list: &mut [Section]) {
     for s in list.iter_mut() {
         s.group = group(s.id, s.group);
+        // The mockup's tab names, and what each is for under it.
         s.title = match s.id {
-            "online-accounts" => "Accounts",
+            "online-accounts" => "Online",
             "accounts" => "Users",
-            "boot" => "Boot & Sign-in",
+            "theme" => "Theme",
+            "nyx-bar" => "Bar",
+            "plugins" => "Plugins",
+            "workspace-profiles" => "Profiles",
+            "workspaces" => "Windows",
+            "rules" => "Startup",
+            "capture" => "Capture",
+            "keybindings" => "Shortcuts",
+            "sign-in" => "Sign-in",
             "idle" => "Lock Screen",
+            "apps" => "Defaults",
+            "local-ai" => "AI Core",
+            "boot" => "Boot & Sign-in",
             _ => s.title,
         };
         s.description = match s.id {
             "home" => "This computer at a glance, and what needs you.",
-            "online-accounts" => "You, your online accounts, files, VPN and how you sign in.",
-            "accounts" => "The people on this computer, who can make system changes, and adding someone.",
-            "region" => "The clock, the language and formats, the keyboard and this computer's name.",
+            "online-accounts" => "Google, Microsoft, Nextcloud, and more.",
+            "accounts" => "People on this computer.",
+            "theme" => "Theme, wallpaper, and fonts.",
+            "look" => "Gaps, borders, glass, and motion.",
+            "displays" => "Arrange and size your screens.",
+            "nightlight" => "Warmer colors in the evening.",
+            "nyx-bar" => "Size, icons, clock, and layout.",
+            "plugins" => "Install and arrange modules.",
+            "workspace-profiles" => "Named sets like Work and Home, each with its own workspaces.",
+            "dock" => "Position, hiding, and previews.",
+            "switcher" => "Alt+Tab and Super+Tab.",
+            "control-center" => "Quick settings layout.",
+            "notifications" => "Pop-ups, Do not disturb, apps.",
+            "workspaces" => "Tiling, workspaces, and profiles.",
+            "rules" => "Apps at login and window rules.",
+            "capture" => "Screenshots and recording.",
+            "keyboard" => "Layouts, repeat, and Caps Lock.",
+            "mouse" => "Speed, scrolling, and buttons.",
+            "trackpad" => "Tapping, scrolling, and gestures.",
+            "keybindings" => "Every shortcut, plus your own.",
+            "network" => "Status, DNS, firewall, and tools for this computer.",
+            "wifi" => "Join networks and manage saved ones.",
+            "bluetooth" => "Pair and connect devices.",
+            "devices" => "Phones and tablets linked to this computer.",
+            "sharing" => "Nearby share and destinations.",
+            "audio" => "Volume, devices, and equalizer.",
+            "power" => "Power profiles, battery care, brightness, lid, and graphics.",
+            "sign-in" => "Password, Face, fingerprint, and security keys — and where they unlock.",
+            "idle" => "When the screen locks and sleeps.",
+            "apps" => "Which apps open links and files.",
+            "software" => "Install and update apps.",
+            "extensions" => "Extra device and app pages.",
+            "assistant" => "Nyx Assistant — talk, permissions, and how it works.",
+            "agents" => "Coding agents: notifications, default agent, quotas.",
+            "local-ai" => "Nyx AI Core: memory, coding tools, and models.",
+            "disks" => "Partition map, health, format, and free space.",
+            "mounts" => "NAS, NFS, SSH, and startup mounts.",
+            "region" => "Clock, language, and this computer's name.",
+            "boot" => "Boot menu, login, hibernation.",
+            "updates" => "System, apps, and firmware.",
+            "services" => "Background services.",
+            "printers" => "Add and manage printers.",
+            "about" => "Versions and reset.",
             _ => s.description,
         };
         let own: Option<fn(&crate::widgets::Page)> = match s.id {
-            "online-accounts" => Some(super::accounts::build),
+            "online-accounts" => Some(super::accounts::online),
             "accounts" => Some(super::users::build),
             "region" => Some(super::region::region),
             "services" => Some(super::pages::services),
@@ -128,19 +231,17 @@ pub fn apply(list: &mut [Section]) {
     });
 }
 
-/// Users opens from Accounts.
+/// Pages that open from inside another page instead of having a tab.
 pub fn off_sidebar(id: &str) -> bool {
-    id == "accounts"
+    parent(id).is_some()
 }
 
-/// The categories take the colours of the groups they come from.
+/// The theme's name for a category's colour (`[sections.settings]`), before it's
+/// lower-cased: one per category.
 pub fn colour_group(group: &str) -> &str {
     match group {
-        "Appearance" => "Personalization",
-        "Displays" | "Sound" | "Power" | "Storage & Backup" => "Hardware",
-        "Network" => "Connections",
-        "Security" => "Accounts",
-        "Apps & Defaults" => "System",
+        "Apps & Defaults" => "Apps",
+        "Storage & Backup" => "Storage",
         other => other,
     }
 }
@@ -154,6 +255,18 @@ mod tests {
         for s in crate::sections::all_with(false) {
             let g = group(s.id, s.group);
             assert!((s.id == "home" && g.is_empty()) || GROUPS.contains(&g), "{} lands in {g:?}", s.id);
+        }
+    }
+
+    #[test]
+    fn a_drill_in_page_belongs_to_a_tab_in_its_own_category() {
+        let list = crate::sections::all_with(false);
+        for s in &list {
+            if let Some(p) = parent(s.id) {
+                let tab = list.iter().find(|t| t.id == p).unwrap_or_else(|| panic!("{} has no tab {p}", s.id));
+                assert_eq!(group(s.id, s.group), group(tab.id, tab.group), "{}", s.id);
+                assert!(parent(p).is_none());
+            }
         }
     }
 
@@ -175,5 +288,7 @@ mod tests {
         assert_eq!(first("Security"), Some("sign-in"));
         assert_eq!(first("Apps & Defaults"), Some("apps"));
         assert_eq!(first("Desktop"), Some("nyx-bar"));
+        assert_eq!(first("AI"), Some("assistant"));
+        assert_eq!(first("Network"), Some("network"));
     }
 }

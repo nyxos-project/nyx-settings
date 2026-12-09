@@ -9,13 +9,13 @@
 
 .ab-fact-label {
   font-size: 0.769em;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.06em;
   color: @theme_text_tertiary;
 }
 
 .ab-fact-value {
-  font-weight: 600;
+  font-weight: 500;
   font-size: 0.962em;
 }
 
@@ -33,7 +33,7 @@ levelbar.ab-fact-bar trough {
 }
 
 .ab-model {
-  font-weight: 600;
+  font-weight: 500;
   font-size: 0.923em;
 }
 
@@ -143,7 +143,7 @@ window.settings-window button.nx-card:checked {
 
 .ex-side-row.on .ex-side-name {
   color: @theme_text;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .ex-plus {
@@ -248,7 +248,7 @@ window.settings-window button.nx-card:checked {
 
 .sv-bad {
   color: @theme_danger;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .sv-attention .settings-card {

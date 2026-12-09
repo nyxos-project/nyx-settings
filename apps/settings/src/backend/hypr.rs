@@ -337,6 +337,8 @@ pub fn get_f64(key: &str) -> Option<f64> {
 
 pub fn get_str(key: &str) -> Option<String> {
     match get_option(key)? {
+        // Hyprland's word for a string option left unset.
+        Value::String(s) if s == "[[EMPTY]]" => Some(String::new()),
         Value::String(s) => Some(s),
         other => Some(other.to_string()),
     }

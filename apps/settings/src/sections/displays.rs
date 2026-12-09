@@ -337,6 +337,9 @@ pub fn build(page: &Page) {
         chooser.cards.borrow_mut().push((text(m, "name").to_string(), cards));
     }
     more(page, &monitors, &live);
+    let foot = page.plain_group("");
+    foot.add(&crate::kit::group_note("Changes ask “Keep these settings?” and go back after 15 seconds."));
+    foot.add(&crate::kit::cross_links(&[("Lid & sleep", "power"), ("Lock Screen", "idle"), ("Night Light", "nightlight")]));
     chooser.choose(&chosen);
 
     if let Some(sub) = reopen {
@@ -518,7 +521,11 @@ fn draw_sample(cr: &gtk::cairo::Context, p: &sketch::Pal, accent: sketch::Rgb, w
 /// while another display is plugged in.
 fn screens_mode(monitors: &[Value]) -> Option<gtk::Box> {
     let physical_count = monitors.iter().filter(|m| !text(m, "name").starts_with("HEADLESS-")).count();
-    if !laptop_tools() || !cmd::present("omarchy-hyprland-monitor-internal-mirror") || physical_count < 2 {
+    if crate::platform::PLATFORM == crate::platform::Platform::NyxOS
+        || !laptop_tools(monitors)
+        || !cmd::present("omarchy-hyprland-monitor-internal-mirror")
+        || physical_count < 2
+    {
         return None;
     }
     let current = if flag("internal-monitor-mirror") {
@@ -559,7 +566,7 @@ fn screens_mode(monitors: &[Value]) -> Option<gtk::Box> {
     Some(seg)
 }
 
-/// Run Omarchy's display commands one after another, then show the result.
+/// Run display commands in order, then show the result.
 fn run_steps(mut steps: Vec<&'static [&'static str]>) {
     if steps.is_empty() {
         return;
@@ -595,7 +602,7 @@ fn picker(page: &Page, monitors: &[Value], live: &[LiveMonitor], chooser: &Rc<Ch
         *chooser.list.borrow_mut() = Some((dd, names));
         return;
     }
-    let g = page.plain_group("Display");
+    let g = page.plain_group("");
     let flow = gtk::FlowBox::new();
     flow.set_selection_mode(gtk::SelectionMode::None);
     flow.set_homogeneous(true);
@@ -656,8 +663,9 @@ fn display_cards(page: &Page, m: &Value, monitors: &[Value], live: &[LiveMonitor
     let off = disabled(m);
     let mut out: Vec<gtk::Widget> = Vec::new();
 
-    // The picture: resolution, refresh rate and rotation.
-    let g = page.group("");
+    // The screen's own group, named for it: on or off, resolution, refresh rate,
+    // rotation and scale.
+    let g = page.group(&title(m, live));
     out.push(g.wrapper.clone().upcast());
     if this.as_ref().is_some_and(|t| devices::ambiguous(t, live)) {
         g.note("Another connected display looks just the same (neither reports a serial number), so this one's settings are kept for this port.");
@@ -784,9 +792,6 @@ fn display_cards(page: &Page, m: &Value, monitors: &[Value], live: &[LiveMonitor
     widgets::keywords("rotate portrait transform");
     g.add(&r);
 
-    // Size and light.
-    let g = page.group("Size and light");
-    out.push(g.wrapper.clone().upcast());
     let scale = m.get("scale").and_then(|v| v.as_f64()).unwrap_or(1.0);
     let mut scale_opts: Vec<(String, String)> = SCALES.iter().map(|s| (format!("{s}"), scale_label(*s))).collect();
     let current_scale = SCALES.iter().find(|s| (*s - scale).abs() < 0.01).map(|s| format!("{s}")).unwrap_or_else(|| {
@@ -803,10 +808,15 @@ fn display_cards(page: &Page, m: &Value, monitors: &[Value], live: &[LiveMonitor
     widgets::keywords("hidpi zoom size bigger text sharp");
     g.add(&r);
 
+    // Shell Core's own switch for this screen: the bar, dock and widgets on it.
+    shell_switch(&g, this.as_ref());
+
     // The platform's brightness is the focused screen's.
     if let Some(b) = brightness.filter(|_| m.get("focused").and_then(|f| f.as_bool()).unwrap_or(false)) {
+        let g = page.group("Brightness");
+        out.push(g.wrapper.clone().upcast());
         let n = name.clone();
-        let (r, slider) = widgets::slider_row("Brightness", "", (1.0, 100.0, 1.0), b, 0, "%", move |v| {
+        let (r, slider) = widgets::slider_row("Display", "", (1.0, 100.0, 1.0), b, 0, "%", move |v| {
             // Omarchy's script reaches external screens too (DDC); elsewhere the backlight.
             if crate::capability::program("omarchy-brightness-display") {
                 cmd::spawn(&["omarchy-brightness-display", "--no-osd", "--monitor", &n, &format!("{}%", v.round() as i64)]);
@@ -815,31 +825,10 @@ fn display_cards(page: &Page, m: &Value, monitors: &[Value], live: &[LiveMonitor
             }
         });
         slider.scale.set_width_request(130);
-        r.prepend(&widgets::tile("display-brightness-symbolic"));
-        r.add_css_class("with-tile");
         widgets::keywords("brightness backlight dim bright");
         g.add(&r);
     }
 
-    // Shell Core's own switch for this screen: the bar, dock and widgets on it.
-    if let Some(t) = this.as_ref().filter(|t| shell_core::available() && t.identified()) {
-        let id = t.id().key().to_string();
-        let on = shell_core::screen(&id).and_then(|v| v.get("enabled").and_then(serde_json::Value::as_bool)).unwrap_or(true);
-        let sw = gtk::Switch::new();
-        sw.set_active(on);
-        sw.connect_active_notify(move |s| {
-            if let Err(e) = shell_core::set_screen(&id, s.is_active()) {
-                window::toast(&e);
-            }
-        });
-        g.add(&widgets::icon_row(
-            "user-desktop-symbolic",
-            "Bar, dock and widgets",
-            "Turn off for a TV or a projector.",
-            Some(sw.upcast_ref()),
-        ));
-        widgets::keywords("desktop on this display bar dock widgets shell screen projector tv");
-    }
     if g.list.first_child().is_none() {
         g.wrapper.set_visible(false);
     }
@@ -886,6 +875,28 @@ fn display_cards(page: &Page, m: &Value, monitors: &[Value], live: &[LiveMonitor
     out
 }
 
+/// Shell Core's switch for a screen: the bar, dock and widgets on it.
+fn shell_switch(g: &widgets::Group, this: Option<&LiveMonitor>) {
+    if let Some(t) = this.filter(|t| shell_core::available() && t.identified()) {
+        let id = t.id().key().to_string();
+        let on = shell_core::screen(&id).and_then(|v| v.get("enabled").and_then(serde_json::Value::as_bool)).unwrap_or(true);
+        let sw = gtk::Switch::new();
+        sw.set_active(on);
+        sw.connect_active_notify(move |s| {
+            if let Err(e) = shell_core::set_screen(&id, s.is_active()) {
+                window::toast(&e);
+            }
+        });
+        g.add(&widgets::icon_row(
+            "user-desktop-symbolic",
+            "Bar, dock and widgets",
+            "Off for a TV or projector",
+            Some(sw.upcast_ref()),
+        ));
+        widgets::keywords("desktop on this display bar dock widgets shell screen projector tv");
+        }
+}
+
 /// "2880x1800@120.00Hz" → (2880, 1800, 120.0).
 fn parse_mode(s: &str) -> Option<(i64, i64, f64)> {
     let (size, hz) = s.trim_end_matches("Hz").split_once('@')?;
@@ -896,7 +907,7 @@ fn parse_mode(s: &str) -> Option<(i64, i64, f64)> {
 // ---------- More: the pages one level down ----------
 
 fn more(page: &Page, monitors: &Rc<Vec<Value>>, live: &Rc<Vec<LiveMonitor>>) {
-    let g = page.group("More");
+    let g = page.group("Advanced");
     let row = |sub: Sub, icon: &str, title: &str, value: &str| {
         let (m, l) = (monitors.clone(), live.clone());
         let (r, _) = widgets::nav_row(Some(icon), title, "", value, move || open(sub, m.clone(), l.clone()));
@@ -927,10 +938,10 @@ fn more(page: &Page, monitors: &Rc<Vec<Value>>, live: &Rc<Vec<LiveMonitor>>) {
         g.add(&row(Sub::Remembered, "document-open-recent-symbolic", "Remembered displays", &remembered.len().to_string()));
         widgets::keywords("remembered disconnected unplugged previous external monitor forget");
     }
-    if laptop_tools() {
-        let state = if flag("internal-monitor-mirror") {
+    if laptop_tools(monitors) {
+        let state = if crate::platform::PLATFORM == crate::platform::Platform::Omarchy && flag("internal-monitor-mirror") {
             "Mirrored"
-        } else if flag("internal-monitor-disable") {
+        } else if laptop_screen_off(monitors) {
             "Off"
         } else {
             "On"
@@ -965,7 +976,7 @@ fn open(sub: Sub, monitors: Rc<Vec<Value>>, live: Rc<Vec<LiveMonitor>>) {
         Sub::Rendering => rendering(p, &monitors, &live),
         Sub::Split => super::virtual_monitors::build(p, &monitors),
         Sub::Remembered => remembered(p, &live),
-        Sub::Laptop => laptop_screen(p),
+        Sub::Laptop => laptop_screen(p, &monitors),
     });
     OPEN.with(|o| *o.borrow_mut() = Some((sub, win.clone())));
     win.connect_close_request(|w| {
@@ -1022,9 +1033,24 @@ fn rendering(page: &Page, monitors: &[Value], live: &[LiveMonitor]) {
     }
 }
 
-/// Omarchy's commands for a laptop's own screen, on a laptop.
-fn laptop_tools() -> bool {
-    cmd::present("omarchy-hyprland-monitor-internal") && cmd::run(&["omarchy-hw-laptop"]).is_ok()
+fn laptop_tools(monitors: &[Value]) -> bool {
+    match crate::platform::PLATFORM {
+        crate::platform::Platform::NyxOS => {
+            cmd::present("nyx-platform")
+                && nyx_platform::installed_jobs().iter().any(|job| job == "hyprland-monitor-internal")
+                && monitors.iter().any(|m| built_in(text(m, "name")))
+        }
+        crate::platform::Platform::Omarchy => {
+            cmd::present("omarchy-hyprland-monitor-internal") && cmd::run(&["omarchy-hw-laptop"]).is_ok()
+        }
+    }
+}
+
+fn laptop_screen_off(monitors: &[Value]) -> bool {
+    match crate::platform::PLATFORM {
+        crate::platform::Platform::NyxOS => monitors.iter().find(|m| built_in(text(m, "name"))).is_some_and(disabled),
+        crate::platform::Platform::Omarchy => flag("internal-monitor-disable"),
+    }
 }
 
 /// Omarchy keeps each of its display toggles as a flag file while it's in effect.
@@ -1033,20 +1059,33 @@ fn flag(name: &str) -> bool {
 }
 
 /// The built-in screen: off while an external monitor is in use, or mirrored onto it.
-fn laptop_screen(page: &Page) {
+fn laptop_screen(page: &Page, monitors: &[Value]) {
     let g = page.group("Laptop screen");
     let run = |args: &'static [&'static str]| run_steps(vec![args]);
-    let (r, _) = widgets::switch_row(
-        "Built-in screen",
-        "Turn the laptop's own screen off, for example with the lid closed on a desk.",
-        !flag("internal-monitor-disable"),
-        move |on| {
-            run(if on { &["omarchy-hyprland-monitor-internal", "on"] } else { &["omarchy-hyprland-monitor-internal", "off"] })
-        },
-    );
+    let nyxos = crate::platform::PLATFORM == crate::platform::Platform::NyxOS;
+    let off = laptop_screen_off(monitors);
+    let external_on = monitors.iter().any(|m| {
+        let name = text(m, "name");
+        !name.is_empty() && !built_in(name) && !name.starts_with("HEADLESS") && !disabled(m)
+    });
+    let can_toggle = !nyxos || off || external_on;
+    let desc = if can_toggle {
+        "Turn the laptop's own screen off, for example with the lid closed on a desk."
+    } else {
+        "Connect another display before switching off the built-in screen."
+    };
+    let (r, switch) = widgets::switch_row("Built-in screen", desc, !off, move |on| {
+        run(match (nyxos, on) {
+            (true, true) => &["nyx-platform", "hyprland-monitor-internal", "on"],
+            (true, false) => &["nyx-platform", "hyprland-monitor-internal", "off"],
+            (false, true) => &["omarchy-hyprland-monitor-internal", "on"],
+            (false, false) => &["omarchy-hyprland-monitor-internal", "off"],
+        });
+    });
+    switch.set_sensitive(can_toggle);
     g.add(&r);
     widgets::keywords("internal laptop display eDP clamshell off disable");
-    if cmd::present("omarchy-hyprland-monitor-internal-mirror") {
+    if !nyxos && cmd::present("omarchy-hyprland-monitor-internal-mirror") {
         let (r, _) = widgets::switch_row(
             "Mirror to an external screen",
             "Show the laptop's screen on the connected monitor too, for presenting.",
@@ -1066,7 +1105,13 @@ fn laptop_screen(page: &Page) {
         "Recover the built-in screen",
         "Use this if the laptop screen stays dark after unplugging a monitor.",
         "Recover",
-        move |_| run(&["omarchy-hyprland-monitor-internal", "recover"]),
+        move |_| {
+            run(if nyxos {
+                &["nyx-platform", "hyprland-monitor-internal", "recover"]
+            } else {
+                &["omarchy-hyprland-monitor-internal", "recover"]
+            })
+        },
     );
     widgets::keywords("black dark blank fix");
     g.add(&r);
@@ -1146,7 +1191,7 @@ fn not_applied(saved: &Monitor, live: &Value) -> Option<String> {
     if let Some(want) = saved.scale {
         let have = live.get("scale").and_then(Value::as_f64).unwrap_or(want);
         if (have - want).abs() > 0.01 {
-            out.push(format!("the scale is {} rather than the saved {}", scale_label(have), scale_label(want)));
+            out.push(format!("scale {} instead of {}", scale_label(have), scale_label(want)));
         }
     }
     if let Some(mode) = saved.mode.as_deref().filter(|m| *m != "preferred") {
@@ -1157,12 +1202,12 @@ fn not_applied(saved: &Monitor, live: &Value) -> Option<String> {
             live.get("height").and_then(Value::as_i64).unwrap_or(0)
         );
         if size != have {
-            out.push(format!("it runs at {} rather than the saved {}", have.replace('x', " × "), size.replace('x', " × ")));
+            out.push(format!("{} instead of {}", have.replace('x', " × "), size.replace('x', " × ")));
         }
     }
     (!out.is_empty()).then(|| {
         format!(
-            "Not all of this display's saved settings took effect: {}. Hyprland may not support them on this screen.",
+            "Not applied: {}.",
             out.join(", and ")
         )
     })

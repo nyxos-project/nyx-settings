@@ -6,19 +6,36 @@
   -gtk-icon-size: 12px;
 }
 
-/* Home: what needs you leads the column, apart from the computer's card under it. */
+/* Home: what needs you leads the column, each thing a banner in the accent. */
 .settings-group.nx-needs {
   margin-bottom: 14px;
 }
 
-/* Home: how many things need you, beside the group's title. */
+window.settings-window .nx-needs .settings-card {
+  background: transparent;
+  border-spacing: 8px;
+}
+
+window.settings-window .nx-needs .settings-card > .card-row {
+  border-radius: var(--nyx-radius-card);
+  background: mix(@theme_card, @theme_accent, 0.12);
+  box-shadow: inset 0 0 0 1px alpha(@theme_accent, 0.28);
+}
+
+window.settings-window .nx-needs .settings-card > .card-row + .card-row {
+  margin-top: 8px;
+}
+
+window.settings-window .nx-needs .settings-option.nav-row:hover {
+  background: mix(@theme_card, @theme_accent, 0.16);
+}
+
+/* How many there are: the banners say it. */
 .nx-count {
-  font-size: 0.8em;
-  font-weight: 600;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: alpha(@theme_danger, 0.16);
-  color: @theme_danger;
+  opacity: 0;
+  min-width: 0;
+  padding: 0;
+  font-size: 0;
 }
 
 /* ---------- Applying changes: the bar at the foot of a system page ---------- */
@@ -94,7 +111,7 @@
 }
 
 .nxa-now {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 progressbar.nxa-progress {
@@ -189,7 +206,7 @@ progressbar.nxa-progress progress {
 }
 
 .nxr-fmt-value {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .nxr-fmt-was {
@@ -213,7 +230,7 @@ progressbar.nxa-progress progress {
 }
 
 .nxr-address {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* ---------- Users and Accounts: faces, people, the person picked ---------- */
@@ -230,7 +247,7 @@ progressbar.nxa-progress progress {
 
 .nxu-you .settings-option-title,
 .nxu-me-name {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .nxu-me {

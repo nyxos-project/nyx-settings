@@ -42,9 +42,9 @@ pub(crate) struct Hero {
 }
 
 fn fact(grid: &gtk::Grid, i: i32, title: &str, value: &str) -> gtk::Label {
-    let cell = widgets::vbox(1);
-    cell.append(&widgets::label(title, "home-fact-title"));
-    let v = widgets::label(value, "home-fact");
+    let cell = widgets::vbox(0);
+    cell.append(&widgets::label(&title.to_uppercase(), "fact-key"));
+    let v = widgets::label(value, "fact-value");
     v.set_selectable(true);
     // Selectable by mouse, but not a focus stop: a focused label shows a text cursor.
     v.set_focusable(false);
@@ -72,17 +72,16 @@ fn short_version(v: &str) -> String {
 /// The computer's card (its name, model and the updates badge) and its facts under it.
 fn hero(page: &Page) -> Hero {
     let g = page.plain_group("");
-    let me = card("cn-hm-me", 14, false);
-    let logo = nyx_ui::widgets::logo(44);
-    logo.set_valign(gtk::Align::Center);
-    me.append(&logo);
+    let me = widgets::hbox(14);
+    me.add_css_class("kit-hero");
+    me.append(&crate::kit::logo_square(44));
     let names = widgets::vbox(1);
     names.set_hexpand(true);
     names.set_valign(gtk::Align::Center);
-    names.append(&widgets::label(&sysinfo::hostname(), "home-host"));
+    names.append(&widgets::label(&sysinfo::hostname(), "hero-name"));
     let model = sysinfo::model();
     if !model.is_empty() {
-        let m = widgets::label(&model, "dim");
+        let m = widgets::label(&model, "hero-detail");
         // Long model names wrap instead of widening the window.
         m.set_wrap(true);
         m.set_wrap_mode(gtk::pango::WrapMode::WordChar);
@@ -114,12 +113,16 @@ fn hero(page: &Page) -> Hero {
     g.add(&me);
 
     let grid = gtk::Grid::new();
-    grid.add_css_class("cn-hm-facts");
+    grid.add_css_class("kit-facts");
     grid.set_column_homogeneous(true);
-    grid.set_column_spacing(16);
-    grid.set_row_spacing(10);
-    let omarchy = cmd::output(&["omarchy-version"]).unwrap_or_default();
-    let channel = cmd::output(&["omarchy-version-channel"]).unwrap_or_default();
+    grid.set_column_spacing(14);
+    grid.set_row_spacing(12);
+    let nyxos = crate::platform::PLATFORM == crate::platform::Platform::NyxOS;
+    let (omarchy, channel) = if nyxos {
+        (String::new(), String::new())
+    } else {
+        (cmd::output(&["omarchy-version"]).unwrap_or_default(), cmd::output(&["omarchy-version-channel"]).unwrap_or_default())
+    };
     let full_version = omarchy.clone();
     let omarchy = short_version(&omarchy);
     let omarchy = match (omarchy.is_empty(), channel.is_empty()) {
@@ -135,6 +138,7 @@ fn hero(page: &Page) -> Hero {
     let system = full_version.is_empty().then(os_name).flatten();
     let v = match &system {
         Some(name) => fact(&grid, 0, "System", name),
+        None if nyxos => fact(&grid, 0, "System", "NyxOS"),
         None => fact(&grid, 0, "Omarchy", &omarchy),
     };
     if !full_version.is_empty() {
@@ -159,10 +163,10 @@ struct Gauge {
 }
 
 fn gauge(row: &gtk::Box, title: &str, go_to: Option<&'static str>) -> Gauge {
-    let cell = widgets::vbox(4);
+    let cell = widgets::vbox(2);
     cell.add_css_class("cn-hm-gauge");
     cell.set_hexpand(true);
-    let ring = charts::ring(64);
+    let ring = charts::ring(58);
     let value = widgets::label("", "cn-hm-gauge-value");
     value.set_xalign(0.5);
     let overlay = gtk::Overlay::new();
@@ -200,7 +204,8 @@ struct Gauges {
 }
 
 fn gauges(pv: &widgets::Preview) -> Gauges {
-    let row = card("cn-hm-gauges", 4, false);
+    let row = widgets::hbox(8);
+    row.add_css_class("cn-hm-gauges");
     row.set_homogeneous(true);
     let cpu = gauge(&row, "Processor", None);
     let memory = gauge(&row, "Memory", None);
@@ -258,25 +263,34 @@ struct Activity {
     net_value: gtk::Label,
 }
 
-/// The processor with each core on the left; memory and network stacked beside it.
+/// The processor across the stage (its cores folded away until asked for), memory and
+/// network side by side under it.
 fn activity(pv: &widgets::Preview) -> Activity {
+    let cpu = charts::line_chart(1, Some(1.0), 0.0, 64);
+    let (cpu_card, cpu_value) = chart_card("Processor", &[], &cpu.area);
+    let cores = widgets::vbox(6);
+    let fold = gtk::Revealer::builder().child(&cores).reveal_child(false).build();
+    let each = gtk::Button::with_label("Each core");
+    each.add_css_class("flat");
+    each.set_halign(gtk::Align::Start);
+    let f = fold.clone();
+    each.connect_clicked(move |b| {
+        let open = !f.reveals_child();
+        f.set_reveal_child(open);
+        b.set_label(if open { "Hide the cores" } else { "Each core" });
+    });
+    cpu_card.append(&fold);
+    cpu_card.append(&each);
+    pv.add(&cpu_card);
     let row = widgets::hbox(12);
     row.add_css_class("cn-hm-charts");
     row.set_homogeneous(true);
-    row.set_vexpand(true);
-    let cpu = charts::line_chart(1, Some(1.0), 0.0, 56);
-    let (cpu_card, cpu_value) = chart_card("Processor", &[], &cpu.area);
-    let cores = widgets::vbox(6);
-    cpu_card.append(&cores);
-    row.append(&cpu_card);
-    let side = widgets::vbox(12);
     let memory = charts::line_chart(2, Some(1.0), 0.0, 36);
     let (memory_card, memory_value) = chart_card("Memory", &["Memory", "Swap"], &memory.area);
-    side.append(&memory_card);
+    row.append(&memory_card);
     let net = charts::line_chart(2, None, 64.0 * 1024.0, 36);
     let (net_card, net_value) = chart_card("Network", &["Download", "Upload"], &net.area);
-    side.append(&net_card);
-    row.append(&side);
+    row.append(&net_card);
     pv.add(&row);
     Activity { cpu, cpu_value, cores, core_meters: RefCell::default(), memory, memory_value, net, net_value }
 }
@@ -698,50 +712,36 @@ pub(crate) fn updates_group(page: &Page, hero: Rc<Hero>) {
 
 fn quick_actions(page: &Page) {
     let g = page.plain_group("Quick actions");
-    // A flow, so the buttons go two by two in a narrow column.
-    let row = gtk::FlowBox::new();
-    row.set_selection_mode(gtk::SelectionMode::None);
-    row.set_homogeneous(true);
-    row.set_min_children_per_line(2);
-    row.set_max_children_per_line(4);
-    row.set_column_spacing(8);
-    row.set_row_spacing(8);
-    row.add_css_class("cn-hm-actions");
-    let lock = nyx_ui::widgets::labeled_button("system-lock-screen-symbolic", "Lock");
-    lock.connect_clicked(|_| cmd::spawn(crate::platform::lock_command()));
-    row.insert(&lock, -1);
+    let mut tiles: Vec<gtk::Widget> = Vec::new();
+    tiles.push(
+        crate::kit::action_tile("system-lock-screen-symbolic", "Lock", false, || cmd::spawn(crate::platform::lock_command()))
+            .upcast(),
+    );
     // Omarchy's snapshots; NyxOS rolls back to an earlier system (Updates) instead.
     if crate::platform::PLATFORM == crate::platform::Platform::Omarchy {
-        let snap = nyx_ui::widgets::labeled_button("document-open-recent-symbolic", "Snapshot");
-        snap.set_tooltip_text(Some("Save the system as it is now, so you can roll back"));
-        snap.connect_clicked(|b| {
-            b.set_sensitive(false);
-            let b = b.clone();
-            cmd::run_async(&["omarchy-snapshot", "create"], move |r| {
-                b.set_sensitive(true);
-                match r {
-                    Ok(_) => window::toast("Snapshot created"),
-                    Err(e) => window::toast(&format!("{e}")),
-                }
+        let snap = crate::kit::action_tile("document-open-recent-symbolic", "Snapshot", false, || {
+            cmd::run_async(&["omarchy-snapshot", "create"], move |r| match r {
+                Ok(_) => window::toast("Snapshot created"),
+                Err(e) => window::toast(&format!("{e}")),
             });
         });
-        row.insert(&snap, -1);
+        snap.set_tooltip_text(Some("Save the system as it is now, so you can roll back"));
+        tiles.push(snap.upcast());
     }
-    let restart =
-        widgets::confirm_button("Restart", "Click again to restart", |_| cmd::spawn(crate::platform::session_command("reboot")));
-    restart.add_css_class("cn-hm-danger");
-    row.insert(&restart, -1);
-    let off = widgets::confirm_button("Shut down", "Click again to shut down", |_| {
-        cmd::spawn(crate::platform::session_command("shutdown"))
-    });
-    off.add_css_class("cn-hm-danger");
-    row.insert(&off, -1);
-    let mut c = row.first_child();
-    while let Some(child) = c {
-        child.set_focusable(false);
-        c = child.next_sibling();
-    }
-    g.add(&row);
+    tiles.push(
+        crate::kit::action_tile("system-reboot-symbolic", "Restart", true, || {
+            cmd::spawn(crate::platform::session_command("reboot"))
+        })
+        .upcast(),
+    );
+    tiles.push(
+        crate::kit::action_tile("system-shutdown-symbolic", "Shut down", true, || {
+            cmd::spawn(crate::platform::session_command("shutdown"))
+        })
+        .upcast(),
+    );
+    let n = tiles.len() as u32;
+    g.add(&crate::kit::tile_row(n, &tiles));
     widgets::keywords("snapshot lock restart reboot shut down power off");
 }
 
@@ -751,11 +751,8 @@ fn quick_actions(page: &Page) {
 fn quick_settings(page: &Page) {
     let profiles = crate::platform::power_profiles();
     let has_dnd = cmd::present("omarchy-shell");
-    if profiles.is_empty() && !has_dnd {
-        return;
-    }
-    let g = page.group("Quick settings");
     if has_dnd {
+        let g = page.group("Quick settings");
         let (r, _) = widgets::switch_row(
             "Do not disturb",
             "Silence notifications until you turn it off.",
@@ -778,22 +775,42 @@ fn quick_settings(page: &Page) {
     }
     if !profiles.is_empty() {
         let current = cmd::output(&["powerprofilesctl", "get"]).unwrap_or_default();
-        let label = |p: &str| match p {
-            "power-saver" => "Saver".to_string(),
-            "balanced" => "Balanced".to_string(),
-            "performance" => "Fast".to_string(),
-            other => other.to_string(),
-        };
-        let options: Vec<(String, String)> = profiles.iter().map(|p| (p.clone(), label(p))).collect();
-        let seg = widgets::segmented(&options, &current, |p| {
-            cmd::run_async(&["powerprofilesctl", "set", &p], |r| {
+        fn choice(p: &str) -> (&'static str, &str, &'static str) {
+            match p {
+                "power-saver" => ("settings-quiet-symbolic", "Quiet", "Cooler and quieter"),
+                "balanced" => ("settings-balanced-symbolic", "Balanced", "For most things"),
+                "performance" => ("settings-fast-symbolic", "Fast", "Fastest, warmest"),
+                other => ("settings-balanced-symbolic", other, ""),
+            }
+        }
+        let named: Vec<(&str, &str, &str, &str)> = profiles
+            .iter()
+            .map(|p| {
+                let (icon, name, about) = choice(p);
+                (p.as_str(), icon, name, about)
+            })
+            .collect();
+        let choices: Vec<crate::kit::Choice> =
+            named.iter().map(|(id, icon, name, about)| crate::kit::Choice { id, icon, name, about }).collect();
+        let (cards, _) = crate::kit::choice_cards(choices.len() as u32, &choices, &current, |p| {
+            cmd::run_async(&["powerprofilesctl", "set", p], |r| {
                 if let Err(e) = r {
                     window::toast(&format!("{e}"));
                 }
             });
         });
-        g.add(&widgets::icon_row("power-profile-balanced-symbolic", "Power", "Speed or battery life", Some(seg.upcast_ref())));
-        widgets::keywords("power profile performance balanced power saver battery power source");
+        let power = page.plain_group("Power");
+        power.add(&cards);
+        let more = gtk::Button::new();
+        let content = widgets::hbox(6);
+        content.append(&gtk::Image::from_icon_name("battery-good-charging-symbolic"));
+        content.append(&gtk::Label::new(Some("Power settings")));
+        more.set_child(Some(&content));
+        more.add_css_class("flat");
+        more.set_halign(gtk::Align::Start);
+        more.connect_clicked(|_| window::navigate("power"));
+        power.add(&more);
+        widgets::keywords("power profile performance balanced power saver battery power source quiet fast");
     }
 }
 
