@@ -477,9 +477,9 @@ fn account_preview(shown: &gtk::Box, foot: &gtk::Label, account: &Account) {
                     apps.set_sensitive(true);
                     match result {
                         Ok(()) => window::rebuild("online-accounts"),
-                        Err(_) => {
+                        Err(e) => {
                             sw.set_active(before.contains(&service));
-                            window::toast("Could not save the service change. Unlock the keyring and retry.");
+                            window::toast(&format!("Could not save the service change: {e:#}"));
                         }
                     }
                 },
@@ -1060,7 +1060,7 @@ fn sign_in_part(page: &Page, body: &gtk::Box, account: &Account, redo: Rc<dyn Fn
                                 "Checked just now: it needs attention, as the note above says."
                             });
                         }
-                        Err(_) => result.set_text("Couldn't check it. Unlock the keyring and try again."),
+                        Err(e) => result.set_text(&format!("Couldn't check it: {e:#}")),
                     }
                 },
             );
@@ -1206,9 +1206,9 @@ fn sign_in_part(page: &Page, body: &gtk::Box, account: &Account, redo: Rc<dyn Fn
                         None => window::toast("Saved"),
                     }
                 }
-                Err(_) => {
+                Err(e) => {
                     button.set_sensitive(true);
-                    note.set_text("Couldn't save. Unlock the keyring and try again.");
+                    note.set_text(&format!("Couldn't save: {e:#}"));
                 }
             },
         );
