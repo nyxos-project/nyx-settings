@@ -695,16 +695,34 @@ fn changes_page(page: &Page, c: &Changes) {
 
 /// Export everything to a file, or bring a backup in.
 fn export() {
-    use crate::backend::backup;
-    let dialog = gtk::FileDialog::builder().title("Export settings").initial_name("omarchy-settings.json").modal(true).build();
+    use crate::backend::{backup, config1};
+    let default_name = if config1::available() { "nyx-settings.json" } else { "omarchy-settings.json" };
+    let dialog = gtk::FileDialog::builder().title("Export settings").initial_name(default_name).modal(true).build();
     dialog.save(window::window().as_ref(), gtk::gio::Cancellable::NONE, |res| {
         let Ok(file) = res else { return };
         let Some(path) = file.path() else { return };
-        match backup::export().and_then(|text| cmd::atomic_write(&path, &text)) {
-            Ok(()) => window::toast(&format!("Saved {}", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())),
-            Err(e) => window::toast(&format!("Couldn't export: {e:#}")),
-        }
+        std::thread::spawn(move || {
+            let result = backup::export().and_then(|text| cmd::atomic_write(&path, &text));
+            let msg = match result {
+                Ok(()) => format!(
+                    "Saved {}",
+                    path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
+                ),
+                Err(e) => format!("Couldn't export: {e:#}"),
+            };
+            gtk::glib::idle_add_once(move || window::toast(&msg));
+        });
     });
+}
+
+fn read_import_capped(path: &std::path::Path) -> anyhow::Result<String> {
+    use std::io::Read;
+    const MAX_IMPORT_BYTES: usize = 256 * 1024;
+    let file = std::fs::File::open(path)?;
+    let mut text = String::new();
+    file.take((MAX_IMPORT_BYTES + 1) as u64).read_to_string(&mut text)?;
+    anyhow::ensure!(text.len() <= MAX_IMPORT_BYTES, "Settings file exceeds 256 KiB limit");
+    Ok(text)
 }
 
 fn import() {
@@ -713,19 +731,19 @@ fn import() {
     dialog.open(window::window().as_ref(), gtk::gio::Cancellable::NONE, |res| {
         let Ok(file) = res else { return };
         let Some(path) = file.path() else { return };
-        let files = match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|t| backup::read_backup(&t)) {
-            Ok(f) => f,
+        let payload = match read_import_capped(&path).and_then(|t| backup::parse_import(&t)) {
+            Ok(p) => p,
             Err(e) => return window::toast(&format!("Couldn't import: {e:#}")),
         };
-        let names: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
+        let summary = payload.summary();
         crate::dialog::ask(
             "Import these settings?",
-            &format!("This replaces {} here. Settings restarts afterwards.", names.join(", ")),
+            &format!("This replaces {summary} here. Settings restarts afterwards."),
             vec![],
             "Import",
             None,
             move |_, _| {
-                if let Err(e) = backup::import(&files) {
+                if let Err(e) = backup::apply_import(&payload) {
                     return Some(format!("{e:#}"));
                 }
                 restored();

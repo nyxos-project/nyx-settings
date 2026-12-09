@@ -9,6 +9,20 @@ use std::path::Path;
 
 const FORMAT: &str = "omarchy-settings-backup";
 
+pub enum ImportPayload {
+    Config1 { document: String, count: usize },
+    Legacy { files: Vec<(String, String)> },
+}
+
+impl ImportPayload {
+    pub fn summary(&self) -> String {
+        match self {
+            Self::Config1 { count, .. } => format!("{count} unified Config1 settings"),
+            Self::Legacy { files } => files.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", "),
+        }
+    }
+}
+
 /// Only plain files Settings writes itself, by name, travel.
 fn portable(name: &str) -> bool {
     !name.contains(['/', '\\']) && !name.starts_with('.') && (name.ends_with(".toml") || name == "state.json")
@@ -61,7 +75,39 @@ pub fn read_backup(text: &str) -> Result<Vec<(String, String)>> {
 }
 
 pub fn export() -> Result<String> {
+    if let Ok(raw) = super::config1::export()
+        && let Ok(v) = serde_json::from_str::<Value>(&raw)
+    {
+        return Ok(serde_json::to_string_pretty(&v)?);
+    }
     export_from(&paths::app_dir())
+}
+
+/// Parse either a v2 Config1 bundle (`{"version":2,"values":{...}}`) or a legacy
+/// `omarchy-settings-backup` file.
+pub fn parse_import(text: &str) -> Result<ImportPayload> {
+    let v: Value = serde_json::from_str(text).context("This isn't a Settings backup (not JSON)")?;
+    if v.get("version").and_then(Value::as_u64) == Some(2)
+        && let Some(values) = v.get("values").and_then(Value::as_object)
+    {
+        return Ok(ImportPayload::Config1 {
+            document: text.to_owned(),
+            count: values.len(),
+        });
+    }
+    Ok(ImportPayload::Legacy {
+        files: read_backup(text)?,
+    })
+}
+
+pub fn apply_import(payload: &ImportPayload) -> Result<()> {
+    match payload {
+        ImportPayload::Config1 { document, .. } => {
+            super::config1::apply(document, false)?;
+            Ok(())
+        }
+        ImportPayload::Legacy { files } => import(files),
+    }
 }
 
 /// Write a backup's files into place. The caller restarts Settings to use them.
@@ -100,5 +146,16 @@ mod tests {
         assert_eq!(read_backup(sneaky).unwrap(), vec![("a.toml".to_string(), "ok = 1".to_string())]);
         let damaged = r#"{"format":"omarchy-settings-backup","files":{"a.toml":"= broken"}}"#;
         assert!(read_backup(damaged).is_err());
+    }
+
+    #[test]
+    fn parses_v2_config1_bundles() {
+        let v2 = r#"{"version":2,"values":{"appearance.theme":"nord","idle.lock":300}}"#;
+        match parse_import(v2).unwrap() {
+            ImportPayload::Config1 { count, .. } => assert_eq!(count, 2),
+            ImportPayload::Legacy { .. } => panic!("expected Config1 payload"),
+        }
+        let wrong_ver = r#"{"version":1,"values":{"appearance.theme":"nord"}}"#;
+        assert!(parse_import(wrong_ver).is_err());
     }
 }
