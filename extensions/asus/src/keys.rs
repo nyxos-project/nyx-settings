@@ -8,15 +8,17 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-const KEYS: [(&str, &str, &str); 4] = [
+const KEYS: [(&str, &str, &str); 5] = [
     ("m1", "M1", "Above F1 (default: Volume down)"),
     ("m2", "M2", "Above F2 (default: Volume up)"),
     ("m3", "M3", "Above F3 (default: Mute microphone)"),
     ("m4", "M4 (ROG)", "Above F4 (default: ASUS Settings)"),
+    ("copilot", "Copilot", "Next to Right Alt (default: Nyx Assistant)"),
 ];
 
-const PRESETS: [(&str, &str); 13] = [
+const PRESETS: [(&str, &str); 14] = [
     ("default", "Default"),
+    ("assistant", "Nyx Assistant"),
     ("volume-down", "Volume down"),
     ("volume-up", "Volume up"),
     ("mute", "Mute audio"),
@@ -68,7 +70,10 @@ pub fn sync_hypr(reload: bool) -> Result<()> {
          hl.bind(\"XF86Launch1\", hl.dsp.exec_cmd(\"{exe_str} trigger m4\"), {{ description = \"ROG M4\" }})\n\
          hl.bind(\"XF86Launch3\", hl.dsp.exec_cmd(\"{exe_str} trigger aura\"), {{ locked = true, description = \"Aura effect\" }})\n\
          hl.bind(\"XF86Launch4\", hl.dsp.exec_cmd(\"{exe_str} trigger profile\"), {{ locked = true, description = \"Performance profile\" }})\n\
-         hl.bind(\"SUPER + SHIFT + S\", hl.dsp.exec_cmd(\"nyx-capture --capture\"), {{ description = \"Screenshot\" }})\n"
+         hl.bind(\"SUPER + SHIFT + S\", hl.dsp.exec_cmd(\"nyx-capture --capture\"), {{ description = \"Screenshot\" }})\n\
+         hl.unbind(\"SUPER + SHIFT + F23\")\n\
+         hl.unbind(\"SUPER + SHIFT + code:201\")\n\
+         hl.bind(\"SUPER + SHIFT + code:201\", hl.dsp.exec_cmd(\"{exe_str} trigger copilot\"), {{ repeating = true, description = \"Copilot key\" }})\n"
     );
     let path = hypr_extension_file();
     if std::fs::read_to_string(&path).ok().as_deref() == Some(content.as_str()) {
@@ -176,6 +181,7 @@ pub fn default_action(id: &str) -> &'static str {
         "m2" => "volume-up",
         "m3" => "mic-mute",
         "m4" => "settings",
+        "copilot" => "assistant",
         _ => "settings",
     }
 }
@@ -184,6 +190,7 @@ pub fn default_action(id: &str) -> &'static str {
 pub fn resolve_command(id: &str, b: &KeyBinding) -> Option<String> {
     let action = if b.action.is_empty() || b.action == "default" { default_action(id) } else { b.action.as_str() };
     let cmd = match action {
+        "assistant" => "nyx-assistant ptt-start",
         "volume-down" => "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-",
         "volume-up" => "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+",
         "mute" => "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
@@ -210,15 +217,44 @@ pub fn resolve_command(id: &str, b: &KeyBinding) -> Option<String> {
     Some(cmd.to_string())
 }
 
-/// Execute the configured action for a key (`m1`..`m4`, `aura`, `profile`).
+fn show_osd(icon: &str, text: &str, muted: bool) {
+    let payload = json!({ "icon": icon, "text": text, "muted": muted }).to_string();
+    let _ = Command::new("nyx-shellctl")
+        .args(["invoke", "shell.osd.show", &payload])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
+/// Execute the configured action for a key (`m1`..`m4`, `copilot`, `aura`, `profile`).
 pub fn trigger(target: &str) -> Result<()> {
     match target {
         "aura" => {
             asus::apply(vec!["aura".into(), "effect".into(), "--next-mode".into()])?;
+            let msg = asus::aura_state()
+                .map(|s| format!("Aura: {}", asus::pretty(&s.mode)))
+                .unwrap_or_else(|| "Aura effect".to_string());
+            show_osd("keyboard-brightness-symbolic", &msg, false);
             Ok(())
         }
         "profile" => {
             asus::apply(vec!["profile".into(), "next".into()])?;
+            let profile = cmd::output(&["asusctl", "profile", "get"])
+                .and_then(|out| {
+                    out.lines()
+                        .find_map(|l| l.strip_prefix("Active profile:"))
+                        .map(|s| s.trim().to_string())
+                })
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Performance profile".to_string());
+            let icon = match profile.as_str() {
+                "Quiet" => "power-profile-power-saver-symbolic",
+                "Balanced" => "power-profile-balanced-symbolic",
+                "Performance" => "power-profile-performance-symbolic",
+                _ => "power-profile-balanced-symbolic",
+            };
+            show_osd(icon, &profile, false);
             Ok(())
         }
         id => {
@@ -247,6 +283,7 @@ mod tests {
         let def = KeyBinding { action: "default".into(), command: String::new() };
         assert_eq!(resolve_command("m1", &def).as_deref(), Some("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"));
         assert_eq!(resolve_command("m4", &def).as_deref(), Some("nyx-settings"));
+        assert_eq!(resolve_command("copilot", &def).as_deref(), Some("nyx-assistant ptt-start"));
 
         let custom = KeyBinding { action: "custom".into(), command: "nyx-files".into() };
         assert_eq!(resolve_command("m4", &custom).as_deref(), Some("nyx-files"));
