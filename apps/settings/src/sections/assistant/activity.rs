@@ -98,11 +98,7 @@ fn day_of(ms: u64) -> String {
 }
 
 fn clock(ms: u64) -> String {
-    glib::DateTime::from_unix_local((ms / 1000) as i64)
-        .ok()
-        .and_then(|t| t.format("%H:%M").ok())
-        .map(|s| s.to_string())
-        .unwrap_or_default()
+    glib::DateTime::from_unix_local((ms / 1000) as i64).map(|t| crate::units::clock(&t, "{}")).unwrap_or_default()
 }
 
 /// A tool's step, in words.
@@ -205,7 +201,7 @@ fn approval_row(id: &str, a: &Value) -> gtk::Box {
     let title = a["summary"].as_str().filter(|s| !s.is_empty()).unwrap_or(tool).to_string();
     let buttons = widgets::hbox(6);
     let add = |label: &str, allow: bool, task: bool| {
-        let b = gtk::Button::with_label(label);
+        let b = widgets::text_button(label);
         if allow && !task {
             b.add_css_class("suggested-action");
         }

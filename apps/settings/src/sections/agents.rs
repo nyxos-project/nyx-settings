@@ -137,17 +137,12 @@ pub fn build(page: &Page) {
     if !current.is_empty() && !options.iter().any(|(id, _)| *id == current) {
         options.push((current.clone(), current.clone()));
     }
-    let (r, _) = widgets::choice_row(
-        "New session agent",
-        "Listed first when you start a session in Agents",
-        options,
-        &current,
-        |id| {
+    let (r, _) =
+        widgets::choice_row("New session agent", "Listed first when you start a session in Agents", options, &current, |id| {
             if id.is_empty() || id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
                 set("sessions", "default_harness", toml::Value::String(id));
             }
-        },
-    );
+        });
     widgets::keywords("agents default harness claude codex new session");
     g.add(&r);
     let folder = gtk::Label::new(Some("In Agents"));
@@ -176,11 +171,12 @@ pub fn build(page: &Page) {
     }
 
     let g = page.group("Terminal");
-    let b = gtk::Button::with_label("Change");
+    let b = widgets::text_button("Change");
     b.connect_clicked(|_| window::navigate("theme"));
-    g.add(&widgets::row("Font", "System monospace · change under Appearance", Some(b.upcast_ref())));
+    g.add(&widgets::row("Font", "System monospace · change under Theme", Some(b.upcast_ref())));
     widgets::keywords("agents terminal font monospace");
-    page.plain_group("").add(&crate::kit::group_note("Quotas and live sessions also show on the bar. Changes here stay in sync with AI Hub."));
+    page.plain_group("")
+        .add(&crate::kit::group_note("Quotas and live sessions also show on the bar. Changes here stay in sync with AI Hub."));
 }
 
 /// The session manager: running or not, what its sessions are doing, and who's blocked.
@@ -188,7 +184,7 @@ fn preview(page: &Page, manager: bool, installed: usize) {
     let pv = page.split();
     let hub: Option<Value> = std::fs::read(hub_path()).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let open: Vec<gtk::Widget> = if manager {
-        let b = gtk::Button::with_label("Open in AI Hub");
+        let b = widgets::text_button("Open in AI Hub");
         b.add_css_class("flat");
         b.connect_clicked(|_| cmd::spawn(&["nyx-agents"]));
         vec![b.upcast()]
@@ -204,8 +200,11 @@ fn preview(page: &Page, manager: bool, installed: usize) {
     };
     pv.add(&crate::kit::rich_hero(None, state, sub).0);
     let count = |k: &str| hub.as_ref().and_then(|h| h[k].as_u64()).unwrap_or(0).to_string();
-    let (metrics, _) =
-        crate::kit::rich_metrics(&[(&count("working"), "Working"), (&count("blocked"), "Blocked"), (&installed.to_string(), "Installed")]);
+    let (metrics, _) = crate::kit::rich_metrics(&[
+        (&count("working"), "Working"),
+        (&count("blocked"), "Blocked"),
+        (&installed.to_string(), "Installed"),
+    ]);
     pv.add(&metrics);
     let card = crate::kit::rich_card();
     let sessions = hub.as_ref().and_then(|h| h["sessions"].as_array().cloned()).unwrap_or_default();

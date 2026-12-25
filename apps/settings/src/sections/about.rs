@@ -199,7 +199,7 @@ fn facts(s: &Specs) -> (Vec<Fact>, Vec<Fact>) {
         left.push(Fact {
             icon: "view-grid-symbolic",
             label: "Memory",
-            value: memory_size(s.memory.total),
+            value: sysinfo::memory_text(s.memory.total),
             sub: format!("{} in use", sysinfo::bytes_text(s.memory.used)),
             fill: Some(s.memory.used as f64 / s.memory.total as f64),
         });
@@ -246,16 +246,6 @@ fn facts(s: &Specs) -> (Vec<Fact>, Vec<Fact>) {
         right.push(Fact { icon: "battery-good-symbolic", label: "Battery", value, sub, fill });
     }
     (left, right)
-}
-
-/// Memory as it's sold: 31.1 GB usable reads as 32 GB.
-fn memory_size(bytes: u64) -> String {
-    let gb = bytes as f64 / (1u64 << 30) as f64;
-    let sold = [2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0, 128.0, 192.0, 256.0];
-    match sold.iter().find(|s| **s >= gb && **s - gb < **s * 0.12) {
-        Some(s) => format!("{s:.0} GB"),
-        None => sysinfo::bytes_text(bytes),
-    }
 }
 
 fn fact_widget(f: &Fact) -> gtk::Box {
@@ -471,12 +461,12 @@ fn settings_group(page: &Page) {
     } else if s.settings_update() {
         let line = widgets::hbox(8);
         if !s.url.is_empty() {
-            let notes = gtk::Button::with_label("What's new");
+            let notes = widgets::text_button("What's new");
             let url = s.url.clone();
             notes.connect_clicked(move |_| cmd::spawn(&["xdg-open", &url]));
             line.append(&notes);
         }
-        let update = gtk::Button::with_label("Update");
+        let update = widgets::text_button("Update");
         update.add_css_class("suggested-action");
         let can = updates::self_updatable();
         update.set_sensitive(can);
@@ -642,7 +632,7 @@ fn changes_page(page: &Page, c: &Changes) {
         let names: Vec<String> = list.iter().map(|(_, t)| glib_escape(t)).collect();
         let controls = widgets::hbox(8);
         if !section.is_empty() {
-            let show = gtk::Button::with_label("Show");
+            let show = widgets::text_button("Show");
             let (sec, first) = (section.clone(), list[0].1.clone());
             show.connect_clicked(move |b| {
                 close(b);
@@ -694,10 +684,7 @@ fn export() {
         std::thread::spawn(move || {
             let result = backup::export().and_then(|text| cmd::atomic_write(&path, &text));
             let msg = match result {
-                Ok(()) => format!(
-                    "Saved {}",
-                    path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
-                ),
+                Ok(()) => format!("Saved {}", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()),
                 Err(e) => format!("Couldn't export: {e:#}"),
             };
             gtk::glib::idle_add_once(move || window::toast(&msg));
@@ -766,10 +753,10 @@ fn your_settings(page: &Page) {
     g.add(&r);
 
     let buttons = widgets::hbox(8);
-    let e = gtk::Button::with_label("Export…");
+    let e = widgets::text_button("Export…");
     e.set_tooltip_text(Some("Save a backup file to keep or to bring to another computer"));
     e.connect_clicked(|_| export());
-    let i = gtk::Button::with_label("Import…");
+    let i = widgets::text_button("Import…");
     i.set_tooltip_text(Some("Replace these settings with a backup's. Settings restarts to use them."));
     i.connect_clicked(|_| import());
     buttons.append(&e);
@@ -830,7 +817,7 @@ mod tests {
 
     #[test]
     fn memory_as_sold() {
-        assert_eq!(memory_size(31_100_000_000), "32 GB");
-        assert_eq!(memory_size(15 * (1 << 30)), "16 GB");
+        assert_eq!(sysinfo::memory_text(31_100_000_000), "32 GB");
+        assert_eq!(sysinfo::memory_text(15 * (1 << 30)), "16 GB");
     }
 }

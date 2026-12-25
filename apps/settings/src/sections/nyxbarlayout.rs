@@ -315,7 +315,7 @@ fn row(ed: &Ed, s: usize, i: usize, e: &Entry, len: usize, next_is_item: bool) -
     let pop = gtk::Popover::new();
     let items = widgets::vbox(2);
     let action = |label: &str, f: Box<dyn Fn(&mut Layout)>| {
-        let b = gtk::Button::with_label(label);
+        let b = widgets::text_button(label);
         b.add_css_class("flat");
         let (ed, pop) = (ed.clone(), pop.clone());
         b.connect_clicked(move |_| {
@@ -427,7 +427,7 @@ fn section_card(ed: &Ed, s: usize, entries: &[Entry]) -> gtk::Box {
     );
     head.set_hexpand(true);
     top.append(&head);
-    let divider = gtk::Button::with_label("+ Divider");
+    let divider = widgets::text_button("+ Divider");
     divider.add_css_class("chip");
     divider.set_tooltip_text(Some("A thin line at the end of this section; drag it where you want it"));
     {
@@ -502,7 +502,7 @@ fn refresh(ed: &Ed) {
             *s2.borrow_mut() = SECTIONS.iter().position(|x| *x == v).unwrap_or(2);
         });
         line.append(&seg);
-        let b = gtk::Button::with_label("Add");
+        let b = widgets::text_button("Add");
         b.add_css_class("suggested-action");
         {
             let ed = ed.clone();

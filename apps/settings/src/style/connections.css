@@ -492,7 +492,7 @@ window.settings-window button.cn-mt-kind:hover {
 }
 
 .cn-sh-star {
-  color: @theme_warning;
+  color: @warning_text;
   -gtk-icon-size: 12px;
 }
 

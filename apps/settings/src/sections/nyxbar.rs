@@ -822,7 +822,7 @@ fn arrangement(page: &Page, user_sets_layout: bool) {
     let g = page.plain_group("Arrangement");
     g.note("Drag an item to reorder it or move it to another section, or use the arrows and the ⋯ menu. A pill is items sharing one background; Other plugins is where plugins the layout doesn't place go.");
     g.add(&super::nyxbarlayout::editor());
-    g.note("Bar Plugins turns items on and off.");
+    g.note("Plugins turns items on and off.");
     if user_sets_layout {
         // Two clicks: this throws away the user's arrangement.
         let b = widgets::confirm_button("Reset", "Click again to reset", |_| {

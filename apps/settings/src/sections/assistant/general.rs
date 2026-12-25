@@ -48,7 +48,7 @@ fn health(status: Option<&Value>, cfg: &Value, name: &str) -> String {
 
 /// Start, stop or restart the service, then redraw the page.
 fn service_button(label: &str, action: &'static str) -> gtk::Button {
-    let b = gtk::Button::with_label(label);
+    let b = widgets::text_button(label);
     b.connect_clicked(move |b| {
         b.set_sensitive(false);
         cmd::background(
@@ -458,7 +458,7 @@ fn who_it_is(page: &Page, again: &Again) {
 
 fn keys_page(page: &Page, _: &Again) {
     let g = page.group("Its keys");
-    g.note("Change them on Keyboard Shortcuts.");
+    g.note("Change them on Shortcuts.");
     for (what, keys) in binds() {
         g.add(&widgets::row(&what, "", Some(key_caps(&keys).upcast_ref())));
     }
@@ -543,7 +543,7 @@ fn privacy_page(page: &Page, again: &Again) {
     results.set_xalign(0.0);
     results.set_selectable(true);
     results.add_css_class("asst-results");
-    let button = gtk::Button::with_label("Search");
+    let button = widgets::text_button("Search");
     let out = results.clone();
     button.connect_clicked(move |_| {
         let query = search.text().to_string();
@@ -576,7 +576,7 @@ fn privacy_page(page: &Page, again: &Again) {
         ("Record for 10 minutes", vec!["privacy", "diagnostics", "on"]),
         ("Stop recording", vec!["privacy", "diagnostics", "off"]),
     ] {
-        let b = gtk::Button::with_label(label);
+        let b = widgets::text_button(label);
         let args: Vec<String> = args.into_iter().map(String::from).collect();
         let again = again.clone();
         b.connect_clicked(move |_| run_then_both(args.clone(), "Couldn't update privacy controls", &again));
@@ -623,7 +623,7 @@ fn dictionary_page(page: &Page, again: &Again) {
         move |id| *context_change.borrow_mut() = id,
     );
     g.add(&row);
-    let add = gtk::Button::with_label("Add");
+    let add = widgets::text_button("Add");
     add.add_css_class("suggested-action");
     let again2 = again.clone();
     add.connect_clicked(move |_| {
@@ -862,7 +862,7 @@ pub fn build(page: &Page) {
         ));
         widgets::keywords("mute unmute");
     }
-    let check = gtk::Button::with_label("Check");
+    let check = widgets::text_button("Check");
     check.connect_clicked(|_| {
         cmd::spawn(&["xdg-terminal-exec", "bash", "-c", "nyx-assistant doctor; echo; read -rp 'Press Enter to close'"]);
     });
@@ -935,10 +935,7 @@ pub fn build(page: &Page) {
             if keys.len() > 1 { format!("Hold to talk. {} more keys.", keys.len() - 1) } else { "Hold to talk.".to_string() };
         let r = widgets::icon_row("input-keyboard-symbolic", &format!("Talk to {name}"), &desc, Some(end.upcast_ref()));
         r.add_css_class("nav-row");
-        r.set_cursor_from_name(Some("pointer"));
-        let click = gtk::GestureClick::new();
-        click.connect_released(|_, _, _, _| more("Its keys", keys_page));
-        r.add_controller(click);
+        widgets::opens(&r, || more("Its keys", keys_page));
         g.add(&r);
         widgets::keywords("shortcut hotkey push to talk keybinding keys dictation");
     }

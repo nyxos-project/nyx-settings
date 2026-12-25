@@ -209,7 +209,7 @@ pub fn library_group(page: &Page) {
         let id = e.meta.id.clone();
         match e.meta.origin {
             Origin::Installed if e.meta.source.as_ref().is_some_and(|s| !s.url.starts_with("file://")) => {
-                let update = gtk::Button::with_label("Update");
+                let update = widgets::text_button("Update");
                 update.set_valign(gtk::Align::Center);
                 let id2 = id.clone();
                 update.connect_clicked(move |b| {
@@ -232,7 +232,7 @@ pub fn library_group(page: &Page) {
             }
             Origin::User => {
                 if let Some(path) = e.meta.path.clone() {
-                    let edit = gtk::Button::with_label("Edit");
+                    let edit = widgets::text_button("Edit");
                     edit.set_valign(gtk::Align::Center);
                     edit.connect_clicked(move |_| nyx_core::cmd::open_in_editor(&path));
                     control.append(&edit);
@@ -303,7 +303,7 @@ pub fn install_group(page: &Page) {
     let url = gtk::Entry::new();
     url.set_placeholder_text(Some("https://github.com/owner/repository"));
     url.set_hexpand(true);
-    let check = gtk::Button::with_label("Check");
+    let check = widgets::text_button("Check");
     check.add_css_class("suggested-action");
     let line = widgets::hbox(8);
     line.append(&url);
@@ -344,7 +344,7 @@ pub fn install_group(page: &Page) {
                 }
             });
         }
-        let import = gtk::Button::with_label("Import");
+        let import = widgets::text_button("Import");
         import.connect_clicked(move |b| {
             let path = std::path::PathBuf::from(chosen.borrow().clone());
             busy(
@@ -400,7 +400,7 @@ fn show_candidates(results: &gtk::Box, ins: installer::Inspection, fetched: &Rc<
             control.append(&s);
         }
         if c.installable() {
-            let b = gtk::Button::with_label(if c.updates { "Update" } else { "Install" });
+            let b = widgets::text_button(if c.updates { "Update" } else { "Install" });
             b.add_css_class("suggested-action");
             b.set_valign(gtk::Align::Center);
             let fetched = fetched.clone();
@@ -501,7 +501,7 @@ pub fn logo_group(page: &Page) {
     };
     let controls = widgets::hbox(8);
     controls.append(&nyx_ui::widgets::logo(40));
-    let choose = gtk::Button::with_label("Choose…");
+    let choose = widgets::text_button("Choose…");
     choose.set_valign(gtk::Align::Center);
     choose.connect_clicked(|_| {
         choose_logo(|image| match engine::logo::set_user(Some(&image)) {
@@ -514,7 +514,7 @@ pub fn logo_group(page: &Page) {
     });
     controls.append(&choose);
     if current.source == engine::logo::Source::User {
-        let reset = gtk::Button::with_label("Use the Nyx mark");
+        let reset = widgets::text_button("Use the Nyx mark");
         reset.set_valign(gtk::Align::Center);
         reset.connect_clicked(|_| match engine::logo::set_user(None) {
             Ok(()) => {

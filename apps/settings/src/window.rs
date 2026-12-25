@@ -217,7 +217,6 @@ pub fn present(app: &gtk::Application, section: Option<&str>) {
     }
     // The slowest pages' questions to the system, asked while the window opens.
     crate::cmd::fetch_ahead(sections::power::READS);
-    crate::cmd::fetch_ahead(&sections::services::reads());
     if sections::assistant::client::installed() {
         crate::cmd::fetch_ahead(sections::assistant::client::READS);
     }
@@ -305,6 +304,21 @@ fn build(app: &gtk::Application) {
     stack.set_vhomogeneous(false);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_transition_duration(if prefs::get().reduce_motion { 0 } else { 160 });
+    // Shown for the moment a page's answers take; the spinner only once that's noticeable.
+    let loading = gtk::Spinner::new();
+    loading.set_halign(gtk::Align::Center);
+    loading.set_valign(gtk::Align::Center);
+    loading.set_size_request(24, 24);
+    loading.connect_map(|s| {
+        let s = s.downgrade();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+            if let Some(s) = s.upgrade().filter(|s| s.is_mapped()) {
+                s.start();
+            }
+        });
+    });
+    loading.connect_unmap(|s| s.stop());
+    stack.add_named(&loading, Some("loading"));
     let (empty, empty_label) = search_empty_page();
     stack.add_named(&empty, Some(EMPTY_PAGE));
 
@@ -849,29 +863,61 @@ const SIDEBAR_WIDTH: i32 = 248;
 /// How much wider a page gets when it leaves the narrow padding (20 px a side more).
 const NARROW_PADDING_SAVING: i32 = 40;
 
-/// Narrow when the window is small, or when the full sidebar and the page shown
-/// wouldn't both fit: then the page would be cut off at the window's edge.
+/// Below this the sidebar shows only its icons on every page, so a page beside it isn't
+/// squeezed and the sidebar doesn't change from page to page.
+const ROOMY: i32 = 1120;
+/// The sidebar with only its icons, a little over what it measures.
+const COMPACT_SIDEBAR_WIDTH: i32 = 76;
+
+/// How the window is laid out at a width: whether pages are narrow (their preview over or
+/// under the controls), and whether the sidebar has only its icons.
+fn layout_for(width: i32, page: i32) -> (bool, bool) {
+    // The sidebar gives way first; the page only when that isn't enough.
+    let narrow = width < NARROW_BELOW || width < COMPACT_SIDEBAR_WIDTH + page;
+    (narrow, narrow || width < ROOMY.max(SIDEBAR_WIDTH + page))
+}
+
+/// Fit the page shown to the window, so nothing is cut off at its edge.
 fn apply_width(w: &gtk::ApplicationWindow) {
     let width = if w.width() > 0 { w.width() } else { w.default_width() };
     if width <= 0 {
         return;
     }
     let was = NARROW.with(|n| n.get());
-    let page_min = ui()
-        .and_then(|u| {
-            let u = u.try_borrow().ok()?;
-            u.pages.get(u.current).map(|p| p.measure(gtk::Orientation::Horizontal, -1).0)
-        })
-        .unwrap_or(0);
-    // Measured as it is now; leaving narrow mode adds padding, so allow for it.
-    let need = SIDEBAR_WIDTH + page_min + if was { NARROW_PADDING_SAVING } else { 0 };
-    let narrow = width < NARROW_BELOW || width < need;
-    if narrow == was && SIZED.with(|s| s.get()) {
+    let page = ui().and_then(|u| {
+        let u = u.try_borrow().ok()?;
+        Some((u.current, u.pages.get(u.current)?.clone()))
+    });
+    let Some((id, page)) = page else {
+        // Not built yet: this runs again once it is.
         return;
+    };
+    // What the page needs side by side. Stacked, its preview may measure differently, so
+    // the most it has asked for counts: the layout never flips back and forth.
+    let mut need = widgets::split_width(&page)
+        .unwrap_or_else(|| page.measure(gtk::Orientation::Horizontal, -1).0 + if was { NARROW_PADDING_SAVING } else { 0 });
+    if !was {
+        WIDE_NEED.with(|n| n.borrow_mut().insert(id, need));
+    } else if let Some(wide) = WIDE_NEED.with(|n| n.borrow().get(id).copied()) {
+        need = wide;
     }
-    SIZED.with(|s| s.set(true));
-    set_narrow(narrow);
-    apply_compact(narrow || prefs::get().sidebar_collapsed);
+    let (narrow, compact) = layout_for(width, need);
+    let compact = compact || prefs::get().sidebar_collapsed;
+    FITTED_COMPACT.with(|c| c.set(layout_for(width, need).1));
+    let sized = SIZED.with(|s| s.replace(true));
+    if narrow != was || !sized {
+        set_narrow(narrow);
+    }
+    if !sized || ui().is_some_and(|u| u.borrow().compact.get() != compact) {
+        apply_compact(compact);
+    }
+}
+
+thread_local! {
+    /// The width each page asked for with its preview beside the controls.
+    static WIDE_NEED: RefCell<HashMap<&'static str, i32>> = RefCell::default();
+    /// Whether the sidebar has only its icons for want of room, whatever was chosen.
+    static FITTED_COMPACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Every keyboard shortcut, for the shortcuts dialog.
@@ -928,12 +974,12 @@ pub fn show_shortcuts() {
         .child(&list)
         .build();
     card.append(&scroll);
-    let close = gtk::Button::with_label("Close");
+    let close = widgets::text_button("Close");
     close.set_halign(gtk::Align::End);
     let d = dialog.clone();
     close.connect_clicked(move |_| d.close());
     card.append(&close);
-    let close = gtk::Button::with_label("Close");
+    let close = widgets::text_button("Close");
     close.set_halign(gtk::Align::End);
     let weak = dialog.downgrade();
     close.connect_clicked(move |_| {
@@ -967,7 +1013,7 @@ fn apply_compact(compact: bool) {
 
 pub fn toggle_sidebar() {
     prefs::update(|p| p.sidebar_collapsed = !p.sidebar_collapsed);
-    apply_compact(NARROW.with(|n| n.get()) || prefs::get().sidebar_collapsed);
+    apply_compact(FITTED_COMPACT.with(|c| c.get()) || prefs::get().sidebar_collapsed);
 }
 
 fn set_narrow(narrow: bool) {
@@ -1069,7 +1115,10 @@ fn busy_on_page() -> bool {
 /// Build one page that hasn't been yet, then come back for the next.
 fn prebuild_next() {
     if let Some(id) = next_unbuilt() {
-        ensure_built(id);
+        // Its answers first; it's built when they're in.
+        if page_ready(id) {
+            ensure_built(id);
+        }
         prebuild_after(std::time::Duration::from_millis(60));
     }
 }
@@ -1268,9 +1317,11 @@ pub fn navigate(id: &str) {
             .map(|s| s.id)
     };
     let Some(id) = resolved else { return };
-    ensure_built(id);
-    if let Some(root) = ui.borrow().pages.get(id) {
-        widgets::glyphs_soon(root);
+    // What a page asks the system is asked first, off this thread; until it's answered the
+    // window shows that the page is on its way rather than standing still.
+    let ready = page_ready(id);
+    if ready {
+        ensure_built(id);
     }
     let previous = ui.borrow().current;
     if !previous.is_empty() && previous != id && !NO_HISTORY.with(|n| n.get()) {
@@ -1285,7 +1336,7 @@ pub fn navigate(id: &str) {
         FORWARD.with(|h| h.borrow_mut().clear());
     }
     let mut u = ui.borrow_mut();
-    u.stack.set_visible_child_name(id);
+    u.stack.set_visible_child_name(if ready { id } else { "loading" });
     u.current = id;
     let tab = crate::platform::parent_tab(id).unwrap_or(id);
     if let Some(group) = u.page_group.get(tab).copied() {
@@ -1299,6 +1350,51 @@ pub fn navigate(id: &str) {
     prefs::update(|p| p.last_section = id.to_string());
     // A wider page may not fit beside the full sidebar.
     glib::idle_add_local_once(move || apply_width(&window));
+    refit_soon(id);
+    if !ready {
+        build_once_ready(id);
+    }
+}
+
+/// Fit the window again once what `id` fills in later (devices, networks) is likely there.
+fn refit_soon(id: &'static str) {
+    for ms in [500, 1500, 3500] {
+        glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
+            let window = ui().and_then(|u| u.try_borrow().ok().filter(|u| u.current == id).map(|u| u.window.clone()));
+            if let Some(w) = window {
+                apply_width(&w);
+            }
+        });
+    }
+}
+
+/// Whether `id` can be built without waiting on anything.
+fn page_ready(id: &'static str) -> bool {
+    ui().is_some_and(|u| u.borrow().pages.contains_key(id))
+        || std::env::var_os("SETTINGS_SNAPSHOT").is_some()
+        || crate::reads::fetched(id)
+}
+
+/// Build `id` as soon as what it asks has been answered (or has taken too long), and show
+/// it if it's still the page wanted.
+fn build_once_ready(id: &'static str) {
+    let started = std::time::Instant::now();
+    glib::timeout_add_local(std::time::Duration::from_millis(15), move || {
+        if !page_ready(id) && started.elapsed().as_secs() < 4 {
+            return glib::ControlFlow::Continue;
+        }
+        ensure_built(id);
+        if let Some(ui) = ui() {
+            let u = ui.borrow();
+            if u.current == id {
+                u.stack.set_visible_child_name(id);
+                let window = u.window.clone();
+                glib::idle_add_local_once(move || apply_width(&window));
+                refit_soon(id);
+            }
+        }
+        glib::ControlFlow::Break
+    });
 }
 
 /// Rebuild a section page from scratch (after a change that alters its layout).
@@ -1378,9 +1474,14 @@ fn search_catch_up() {
         CATCHING_UP.with(|c| c.set(false));
         return;
     };
-    ensure_built(id);
-    search_for(&query, false);
-    glib::idle_add_local_full(glib::Priority::LOW, || {
+    // Not until its answers are in, so typing never stalls.
+    let ready = page_ready(id);
+    if ready {
+        ensure_built(id);
+        search_for(&query, false);
+    }
+    let wait = std::time::Duration::from_millis(if ready { 0 } else { 15 });
+    glib::timeout_add_local_full(wait, glib::Priority::LOW, || {
         search_catch_up();
         glib::ControlFlow::Break
     });
@@ -1736,7 +1837,7 @@ fn show_toast(message: &str, action: ToastAction) {
         .can_target(has_action)
         .build();
     if let Some((text, run)) = action {
-        let b = gtk::Button::with_label(text);
+        let b = widgets::text_button(text);
         b.add_css_class("toast-action");
         b.set_valign(gtk::Align::Center);
         let r = revealer.clone();
@@ -2017,7 +2118,8 @@ fn snapshot_and_quit(app: &gtk::Application, out: std::path::PathBuf) {
             let (w, h) = (list.width(), list.height());
             let paintable = gtk::WidgetPaintable::new(Some(&list));
             let snapshot = gtk::Snapshot::new();
-            snapshot.append_color(&gdk::RGBA::new(0.09, 0.09, 0.12, 1.0), &gtk::graphene::Rect::new(0.0, 0.0, w as f32, h as f32));
+            snapshot
+                .append_color(&gdk::RGBA::new(0.09, 0.09, 0.12, 1.0), &gtk::graphene::Rect::new(0.0, 0.0, w as f32, h as f32));
             paintable.snapshot(&snapshot, w as f64, h as f64);
             if let (Some(node), Some(renderer)) = (snapshot.to_node(), window.renderer()) {
                 let _ = renderer.render_texture(node, None).save_to_png(out.with_extension("results.png"));
@@ -2039,4 +2141,22 @@ fn snapshot_and_quit(app: &gtk::Application, out: std::path::PathBuf) {
         }
         app.quit();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sidebar_gives_way_before_the_page_does() {
+        // Room for all of it.
+        assert_eq!(layout_for(1440, 700), (false, false));
+        // Half a screen: only the sidebar's icons, the preview still beside the controls.
+        assert_eq!(layout_for(960, 700), (false, true));
+        // A page too wide for that stacks, and so does any page in a small window.
+        assert_eq!(layout_for(960, 900), (true, true));
+        assert_eq!(layout_for(790, 400), (true, true));
+        // A wide page takes the sidebar's names in a larger window too.
+        assert_eq!(layout_for(1200, 1000), (false, true));
+    }
 }

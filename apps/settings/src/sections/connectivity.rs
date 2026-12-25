@@ -242,7 +242,7 @@ fn action_button<T: Send + 'static>(
     work: impl FnOnce() -> anyhow::Result<T> + Send + Clone + 'static,
     done: Rc<dyn Fn()>,
 ) -> gtk::Button {
-    let b = gtk::Button::with_label(label);
+    let b = widgets::text_button(label);
     let busy = busy.to_string();
     b.connect_clicked(move |b| {
         b.set_sensitive(false);
@@ -354,6 +354,7 @@ fn wifi(page: &Page) {
 
     // The network you're on, filled in once it's been read.
     let pv = page.split();
+    pv.after_controls();
     steady(&pv);
     let pv_body = widgets::vbox(14);
     pv_body.append(&pv_head("Wi-Fi", "Reading the networks nearby…", &[]));
@@ -361,7 +362,7 @@ fn wifi(page: &Page) {
     let foot = pv.foot("dialog-information-symbolic", "DNS, VPN and the firewall are on the Network page.");
     let forget = widgets::hbox(6);
     if let Some(row) = foot.parent().and_downcast::<gtk::Box>() {
-        let to_network = gtk::Button::with_label("Network");
+        let to_network = widgets::text_button("Network");
         to_network.add_css_class("flat");
         to_network.set_valign(gtk::Align::Center);
         to_network.connect_clicked(|_| window::navigate("network"));
@@ -637,7 +638,7 @@ fn password_box(ssid: &str, refill: Rc<dyn Fn()>) -> gtk::Box {
     entry.set_show_peek_icon(true);
     entry.set_placeholder_text(Some("Password"));
     entry.set_hexpand(true);
-    let join = gtk::Button::with_label("Join");
+    let join = widgets::text_button("Join");
     join.add_css_class("suggested-action");
     let submit = {
         let (entry, join, ssid) = (entry.clone(), join.clone(), ssid.to_string());
@@ -678,7 +679,7 @@ fn password_box(ssid: &str, refill: Rc<dyn Fn()>) -> gtk::Box {
 /// The accent button at the end of a row the whole of which is clicked (the row
 /// handles it, so the button only shows what a click does).
 fn add_button(label: &str) -> gtk::Button {
-    let b = gtk::Button::with_label(label);
+    let b = widgets::text_button(label);
     b.add_css_class("accent");
     b.set_can_target(false);
     b.set_focusable(false);
@@ -1097,7 +1098,7 @@ struct BtUi {
 
 fn bluetooth(page: &Page) {
     let pv = page.split();
-    steady(&pv);
+    pv.after_controls();
     steady(&pv);
     let pv_body = widgets::vbox(14);
     pv.add(&pv_body);
@@ -1119,7 +1120,12 @@ fn bluetooth(page: &Page) {
     widgets::keywords("bluetooth pair headphones earbuds keyboard mouse speaker controller connect forget");
     let mine = widgets::vbox(0);
     g.add(&mine);
-    let pair = widgets::icon_row("list-add-symbolic", "Pair a device", "Put it in pairing mode first", Some(add_button("Pair").upcast_ref()));
+    let pair = widgets::icon_row(
+        "list-add-symbolic",
+        "Pair a device",
+        "Put it in pairing mode first",
+        Some(add_button("Pair").upcast_ref()),
+    );
     widgets::keywords("pair new find search discover");
     g.add(&pair);
     let nearby_group = titled_group(page, "Nearby", &[]);

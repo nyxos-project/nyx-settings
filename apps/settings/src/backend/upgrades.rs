@@ -353,6 +353,26 @@ fn metered() -> bool {
         .is_some_and(|s| matches!(s.trim(), "u 1" | "u 3"))
 }
 
+/// An app or a developer tool, which the package check doesn't count (Settings itself aside).
+pub fn is_other(name: &str, kind: &str) -> bool {
+    matches!(kind, "apps" | "tools") && name != "Settings"
+}
+
+fn others_file() -> std::path::PathBuf {
+    paths::cache_dir().join("other-updates")
+}
+
+/// How many apps and developer tools the last check found waiting.
+pub fn others_waiting() -> usize {
+    std::fs::read_to_string(others_file()).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Everything the last checks found waiting: the same number wherever it's shown.
+pub fn known_waiting() -> usize {
+    let own = super::updates::cached();
+    pkgupdates::cached().count() + others_waiting() + own.extensions.len() + usize::from(own.settings_update())
+}
+
 /// Look at everything whose setting isn't Don't check. `force` asks the package mirrors
 /// again; otherwise an hour-old answer will do. Blocking.
 pub fn check(force: bool) -> Status {
@@ -437,6 +457,11 @@ pub fn check(force: bool) -> Status {
     targets.extend(tools.unwrap_or_default());
     targets.extend(uv.unwrap_or_default());
     targets.extend(firmware.unwrap_or_default());
+    let others = targets.iter().filter(|t| t.available.is_some() && is_other(&t.name, t.kind)).count();
+    if others != others_waiting() {
+        let _ = std::fs::create_dir_all(paths::cache_dir());
+        let _ = std::fs::write(others_file(), others.to_string());
+    }
     Status { targets, checked: system.checked as i64, offline, notes, fwupd: cmd::present("fwupdmgr") }
 }
 

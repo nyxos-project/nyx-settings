@@ -20,8 +20,8 @@ window.settings-window button.dsp-pick:hover {
 }
 
 window.settings-window button.dsp-pick:checked {
-  background-image: linear-gradient(alpha(currentColor, 0.1), alpha(currentColor, 0.1));
-  box-shadow: inset 0 0 0 1.5px currentColor;
+  background-image: linear-gradient(alpha(@theme_accent, 0.1), alpha(@theme_accent, 0.1));
+  box-shadow: inset 0 0 0 1.5px @theme_accent;
 }
 
 button.dsp-pick image {
@@ -30,7 +30,7 @@ button.dsp-pick image {
 }
 
 button.dsp-pick:checked image {
-  color: currentColor;
+  color: @theme_accent;
 }
 
 .dsp-pick-name {
@@ -68,7 +68,9 @@ button.dsp-pick:checked image {
 }
 
 .snd-volume > button {
-  margin-right: 2px;
+  min-width: 24px;
+  padding: 4px;
+  margin: 0 2px 0 -4px;
 }
 
 .preview-card.snd-eq {
@@ -113,7 +115,7 @@ button.dsp-pick:checked image {
 window.settings-window button.snd-chip {
   padding: 4px 12px;
   min-height: 0;
-  border-radius: 999px;
+  border-radius: var(--nyx-radius-small);
   background-color: @theme_card;
   background-image: none;
   box-shadow: inset 0 0 0 1px alpha(@theme_text, 0.08);
@@ -124,8 +126,8 @@ window.settings-window button.snd-chip label {
 }
 
 window.settings-window button.snd-chip:checked {
-  background-image: linear-gradient(alpha(currentColor, 0.14), alpha(currentColor, 0.14));
-  box-shadow: inset 0 0 0 1.5px currentColor;
+  background-image: linear-gradient(alpha(@theme_accent, 0.14), alpha(@theme_accent, 0.14));
+  box-shadow: inset 0 0 0 1.5px @theme_accent;
 }
 
 
@@ -186,7 +188,7 @@ window.settings-window button.snd-chip:checked {
 }
 
 .prn-warn .settings-option-description {
-  color: @theme_warning;
+  color: @warning_text;
 }
 
 .preview-card.prn-hero {
@@ -204,7 +206,7 @@ window.settings-window button.snd-chip:checked {
 }
 
 .prn-state-warn {
-  color: @theme_warning;
+  color: @warning_text;
   font-weight: 500;
   font-size: 0.923em;
 }
@@ -325,7 +327,7 @@ window.settings-window button.dsk-health {
 }
 
 .ext-warn {
-  color: @theme_warning;
+  color: @warning_text;
 }
 
 .ext-bad {

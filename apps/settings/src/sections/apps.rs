@@ -10,6 +10,24 @@ use gtk::prelude::*;
 use nyx_ui::default_apps::{self as defaults, CATEGORIES, Category, WEB_BROWSER};
 use std::rc::Rc;
 
+/// The apps for a kind of file and the one in use. The page asks about each kind several
+/// times while it's built, and each answer reads every app's entry: keep it for a moment.
+fn options(c: &'static Category) -> (Vec<(String, String)>, String) {
+    type Known = std::collections::HashMap<&'static str, (std::time::Instant, (Vec<(String, String)>, String))>;
+    thread_local!(static KNOWN: std::cell::RefCell<Known> = std::cell::RefCell::default());
+    KNOWN.with(|k| {
+        let mut k = k.borrow_mut();
+        match k.get(c.title) {
+            Some((at, answer)) if at.elapsed().as_millis() < 500 => answer.clone(),
+            _ => {
+                let answer = defaults::options(c);
+                k.insert(c.title, (std::time::Instant::now(), answer.clone()));
+                answer
+            }
+        }
+    })
+}
+
 fn installed(command: &str) -> bool {
     cmd::present(command)
 }
@@ -45,6 +63,11 @@ impl Icons {
     }
 }
 
+/// An app's name without the program that tells it from another of the same name.
+fn short_name(name: &str) -> &str {
+    name.split(" (").next().unwrap_or(name)
+}
+
 /// A drop-down whose choices show their app's icon.
 fn app_dropdown(options: &[(String, String)], current: &str, icons: &[Option<gio::Icon>]) -> gtk::DropDown {
     let labels: Vec<&str> = options.iter().map(|(_, l)| l.as_str()).collect();
@@ -62,7 +85,7 @@ fn app_dropdown(options: &[(String, String)], current: &str, icons: &[Option<gio
             l.set_xalign(0.0);
             if short {
                 l.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                l.set_max_width_chars(11);
+                l.set_max_width_chars(14);
             } else {
                 l.set_hexpand(true);
             }
@@ -81,7 +104,11 @@ fn app_dropdown(options: &[(String, String)], current: &str, icons: &[Option<gio
                 }
             }
             if let Some(l) = row.last_child().and_downcast::<gtk::Label>() {
-                l.set_text(&s.string());
+                // The list tells apart apps with the same name ("Files (nyx-files)"); the
+                // button has room for the name alone, and all of it on hover.
+                let name = s.string();
+                l.set_text(if short { short_name(&name) } else { &name });
+                l.set_tooltip_text(short.then_some(name.as_str()));
             }
         });
         if short {
@@ -212,7 +239,7 @@ fn browser_row(icons: &Icons) -> gtk::Box {
         .filter(|(_, _, bin)| installed(bin))
         .flat_map(|(id, label, bin)| [id.to_string(), label.to_string(), bin.to_string()])
         .collect();
-    let others: Vec<(String, String)> = defaults::options(&WEB_BROWSER)
+    let others: Vec<(String, String)> = options(&WEB_BROWSER)
         .0
         .into_iter()
         .filter(|(id, name)| {
@@ -247,11 +274,19 @@ fn terminal_row(icons: &Icons) -> gtk::Box {
 }
 
 fn editor_row(icons: &Icons) -> gtk::Box {
+    // Text files open in what their own kind says, which can be another app.
+    let text = category("Text files")
+        .map(options)
+        .and_then(|(apps, current)| apps.into_iter().find(|(id, _)| *id == current).map(|(_, name)| name));
+    let desc = match text {
+        Some(name) => format!("For config files. Text files open in {}", short_name(&name)),
+        None => "For config files".to_string(),
+    };
     default_row(
         icons,
         "accessories-text-editor-symbolic",
         "Text editor",
-        "",
+        &gtk::glib::markup_escape_text(&desc),
         "omarchy-default-editor",
         &[
             ("plain", "Plain", "plain"),
@@ -286,7 +321,13 @@ fn common(g: &widgets::Group, icons: &Icons) {
     kind("Email", "Mail", "mail-unread-symbolic", "Opens mailto: links", "email mail mailto");
     kind("Calendar", "Calendar", "x-office-calendar-symbolic", "Opens calendar invites", "calendar ics invite");
     row(terminal_row(icons), TERMINAL_DESC, "terminal console super enter");
-    kind("File manager", "Files", "system-file-manager-symbolic", "Opens folders from every app", "folders files browse file manager");
+    kind(
+        "File manager",
+        "Files",
+        "system-file-manager-symbolic",
+        "Opens folders from every app",
+        "folders files browse file manager",
+    );
     row(editor_row(icons), EDITOR_DESC, "editor text config open");
     kind("Music player", "Music", "audio-x-generic-symbolic", "Opens songs", "music audio mp3 player");
     kind("Image viewer", "Images", "image-x-generic-symbolic", "Opens pictures", "images photos pictures viewer");
@@ -402,11 +443,8 @@ pub fn build(page: &Page) {
     common(&g, &icons);
 
     let g = page.group("");
-    let all: Vec<&'static Category> = CATEGORIES
-        .iter()
-        .filter(|c| !matches!(c.title, "Email" | "File manager"))
-        .filter(|c| !defaults::options(c).0.is_empty())
-        .collect();
+    let all: Vec<&'static Category> =
+        CATEGORIES.iter().filter(|c| !matches!(c.title, "Email" | "File manager")).filter(|c| !options(c).0.is_empty()).collect();
     let words: Vec<&str> = all.iter().map(|c| c.keywords).collect();
     let (r, _) = widgets::nav_row(
         Some("text-x-generic-symbolic"),
@@ -472,7 +510,7 @@ fn preview(page: &Page, icons: &Icons) {
     let (overlay, area) = linked(&map, links.clone());
     for (title, short, icon, ending) in KINDS {
         let Some(c) = category(title) else { continue };
-        let (options, current) = defaults::options(c);
+        let (options, current) = options(c);
         if options.is_empty() {
             continue;
         }
@@ -546,7 +584,8 @@ fn app_node(icon: Option<gio::Icon>, name: &str) -> gtk::Box {
         None => image.set_icon_name(Some("application-x-executable-symbolic")),
     }
     b.append(&image);
-    let l = widgets::label(name, "dfa-app-name");
+    let l = widgets::label(short_name(name), "dfa-app-name");
+    l.set_tooltip_text(Some(name));
     l.set_ellipsize(gtk::pango::EllipsizeMode::End);
     l.set_max_width_chars(16);
     b.append(&l);
@@ -669,7 +708,7 @@ fn mime_row(c: &'static Category, icons: &Icons, icon: &str, desc: &str) -> Opti
 
 /// A kind's row under another name (the mockup's "Mail" for Email, and so on).
 fn mime_row_as(c: &'static Category, title: &str, icons: &Icons, icon: &str, desc: &str) -> Option<gtk::Box> {
-    let (options, current) = defaults::options(c);
+    let (options, current) = options(c);
     if options.is_empty() {
         return None;
     }

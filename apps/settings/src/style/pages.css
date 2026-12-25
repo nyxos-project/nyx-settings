@@ -141,7 +141,7 @@ progressbar.nxa-progress progress {
 .nxr-clock {
   font-size: 1.85em;
   font-weight: 600;
-  color: @theme_danger;
+  color: @theme_text;
 }
 
 .preview-card.nxr-map {
@@ -164,7 +164,7 @@ progressbar.nxa-progress progress {
 }
 
 .nxr-key.zone {
-  background: @theme_danger;
+  background: @theme_accent;
 }
 
 .nxr-key.now {
@@ -314,6 +314,23 @@ window.settings-window button.nxu-back {
 .nxu-choice.on {
   background: mix(@theme_card, @theme_accent, 0.1);
   box-shadow: inset 0 0 0 1px alpha(@theme_accent, 0.6);
+}
+
+/* On the card's own fill the usual dim is too faint. */
+.nxu-choice .settings-option-description {
+  color: mix(@theme_card, @theme_text, 0.78);
+  opacity: 1;
+}
+
+/* Yours can't be changed while you're the only administrator, but it can be read. */
+.nxu-choice:disabled,
+.nxu-choice :disabled {
+  opacity: 1;
+  filter: none;
+}
+
+.nxu-choice .nxu-choice-title:disabled {
+  color: @theme_text;
 }
 
 .nxu-choice-title {

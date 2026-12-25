@@ -277,7 +277,7 @@ fn read_detail(user: bool, name: &str) -> Detail {
 }
 
 fn clock(secs: i64) -> String {
-    glib::DateTime::from_unix_local(secs).ok().and_then(|d| d.format("%H:%M").ok()).map(|s| s.to_string()).unwrap_or_default()
+    glib::DateTime::from_unix_local(secs).map(|d| crate::units::clock(&d, "{}")).unwrap_or_default()
 }
 
 /// When, in words: "at 13:20" today, "on Tuesday at 13:20" this week, else the date.
@@ -474,7 +474,7 @@ fn show(holder: &gtk::Box, u: &Unit, user: bool, can_edit: bool, turn: Rc<Cell<u
     buttons.set_valign(gtk::Align::Start);
     if class == "run" {
         buttons.append(&action_button("Restart", Some("view-refresh-symbolic"), user, "restart", &u.name, can_edit));
-        buttons.append(&action_button("Stop", None, user, "stop", &u.name, can_edit));
+        buttons.append(&action_button("Stop", Some("settings-glyph-stop-symbolic"), user, "stop", &u.name, can_edit));
     } else {
         let start = action_button("Start", Some("media-playback-start-symbolic"), user, "start", &u.name, can_edit);
         if class == "fail" {
@@ -656,12 +656,13 @@ fn show(holder: &gtk::Box, u: &Unit, user: bool, can_edit: bool, turn: Rc<Cell<u
             if d.log.is_empty() {
                 lines.append(&widgets::label("Nothing in the log.", "sv-why-text"));
             }
+            let seconds = crate::units::clock_seconds_format();
             for (t, m, p) in d.log {
                 let r = widgets::hbox(12);
                 r.append(&widgets::label(
                     &glib::DateTime::from_unix_local(t)
                         .ok()
-                        .and_then(|d| d.format("%H:%M:%S").ok())
+                        .and_then(|d| d.format(seconds).ok())
                         .map(|s| s.to_string())
                         .unwrap_or_default(),
                     "sv-log-time",
@@ -701,6 +702,11 @@ fn list_row(u: &Unit, user: bool) -> gtk::Box {
 
 /// How many show before the rest wait for a search.
 const SHOWN: usize = 60;
+
+/// Start the list on the system's services rather than yours.
+pub fn show_system() {
+    SHOW_MINE.with(|m| m.set(false));
+}
 
 pub fn build(page: &Page) {
     let can_edit = require_helper(page, "services", "starting and stopping system services");
@@ -1012,7 +1018,7 @@ fn unit_row(u: &Unit, user: bool, can_edit: bool, refill: Rc<dyn Fn()>) -> gtk::
     let controls = widgets::hbox(6);
     if can_edit {
         let act = |label: &str, action: &'static str, unit: String, refill: Rc<dyn Fn()>| {
-            let b = gtk::Button::with_label(label);
+            let b = widgets::text_button(label);
             b.connect_clicked(move |b| {
                 b.set_sensitive(false);
                 let (unit, refill) = (unit.clone(), refill.clone());
@@ -1088,22 +1094,7 @@ pub(crate) fn cap_text(row: &gtk::Box, chars: i32) {
 /// Its controls (switches, buttons) keep their clicks.
 pub(crate) fn pickable(row: &gtk::Box, pick: impl Fn() + 'static) {
     row.add_css_class("sys-pick");
-    row.set_focusable(true);
-    row.set_cursor_from_name(Some("pointer"));
-    let pick = Rc::new(pick);
-    let click = gtk::GestureClick::new();
-    let p = pick.clone();
-    click.connect_released(move |_, _, _, _| p());
-    row.add_controller(click);
-    let keys = gtk::EventControllerKey::new();
-    keys.connect_key_pressed(move |_, key, _, _| {
-        if matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter | gtk::gdk::Key::space) {
-            pick();
-            return gtk::glib::Propagation::Stop;
-        }
-        gtk::glib::Propagation::Proceed
-    });
-    row.add_controller(keys);
+    widgets::opens(row, pick);
 }
 
 /// Mark `chosen` as the picked row among `rows`.

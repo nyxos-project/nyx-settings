@@ -27,7 +27,7 @@
 
 .ai-pill-warn {
   background: alpha(@theme_warning, 0.14);
-  color: @theme_warning;
+  color: @warning_text;
 }
 
 .ai-dot {
@@ -128,7 +128,7 @@
 }
 
 .ai-line.down > image {
-  color: @theme_warning;
+  color: @warning_text;
 }
 
 .ai-empty {
@@ -275,7 +275,7 @@
 }
 
 .alm-fit .over .ai-bar-figure {
-  color: @theme_warning;
+  color: @warning_text;
 }
 
 .alm-vs {

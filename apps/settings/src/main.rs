@@ -15,6 +15,7 @@ mod paths;
 mod platform;
 mod prefs;
 mod preview;
+mod reads;
 mod search;
 mod sections;
 mod sketch;

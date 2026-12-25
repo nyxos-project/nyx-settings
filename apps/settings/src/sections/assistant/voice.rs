@@ -66,7 +66,7 @@ fn speech_model_row() -> gtk::Box {
             Some(chip("Ready", "asst-ok").upcast_ref()),
         );
     }
-    let b = gtk::Button::with_label("Download");
+    let b = widgets::text_button("Download");
     b.connect_clicked(|b| {
         b.set_sensitive(false);
         b.set_label("Downloading…");

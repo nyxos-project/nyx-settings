@@ -180,7 +180,7 @@ pub(super) fn bar(cr: &Context, x: f64, y: f64, w: f64, h: f64, c: Rgb, a: f64) 
 
 /// The time as the bar shows it ("Fri 14:20").
 pub(super) fn clock() -> String {
-    glib::DateTime::now_local().ok().and_then(|d| d.format("%a %H:%M").ok()).map(|s| s.to_string()).unwrap_or_default()
+    crate::units::clock_now("%a {}")
 }
 
 /// A wallpaper in the theme's and the section's colours.
@@ -535,7 +535,7 @@ fn edge_button(edge: &'static str) -> (gtk::ToggleButton, gtk::DrawingArea) {
     b.add_css_class("dk-edge");
     b.set_tooltip_text(Some(edge_name(edge)));
     let weak = b.downgrade();
-    let area = widgets::drawing(24, move |cr, p, sec, w, h| {
+    let area = widgets::drawing(24, move |cr, p, _, w, h| {
         let on = weak.upgrade().is_some_and(|b| b.is_active());
         rounded(cr, 0.5, 0.5, w - 1.0, h - 1.0, 3.0);
         set(cr, p.text, 0.06);
@@ -546,7 +546,7 @@ fn edge_button(edge: &'static str) -> (gtk::ToggleButton, gtk::DrawingArea) {
             _ => (w * 0.3, h - 6.0, w * 0.4, 3.0),
         };
         rounded(cr, x, y, bw, bh, 1.5);
-        set(cr, if on { sec } else { p.dim }, if on { 1.0 } else { 0.7 });
+        set(cr, if on { p.accent } else { p.dim }, if on { 1.0 } else { 0.7 });
         let _ = cr.fill();
     });
     area.set_content_width(36);
@@ -599,12 +599,7 @@ pub fn build_dock(page: &Page) {
             glib::timeout_add_local_once(std::time::Duration::from_secs(2), || window::rebuild("dock"));
         });
     });
-    let r = widgets::icon_row(
-        "user-desktop-symbolic",
-        "Use Nyx Dock",
-        "Now and at sign-in",
-        Some(sw.upcast_ref()),
-    );
+    let r = widgets::icon_row("user-desktop-symbolic", "Use Nyx Dock", "Now and at sign-in", Some(sw.upcast_ref()));
     r.add_css_class("dk-lead");
     g.add(&r);
     widgets::keywords("dock launcher taskbar omarchy replace");
@@ -943,7 +938,7 @@ pub fn build_dock(page: &Page) {
             .find(|a| a.id().is_some_and(|x| x.trim_end_matches(".desktop").eq_ignore_ascii_case(id)))
             .map(|a| a.name().to_string())
             .unwrap_or_else(|| id.clone());
-        let unpin = gtk::Button::with_label("Unpin");
+        let unpin = widgets::text_button("Unpin");
         let (id2, all) = (id.clone(), pinned_ids.clone());
         unpin.connect_clicked(move |_| {
             let keep: Vec<toml::Value> = all.iter().filter(|x| **x != id2).map(|x| toml::Value::String(x.clone())).collect();
@@ -1754,7 +1749,7 @@ pub fn build_control_center(page: &Page) {
         "design-nexus.status",
         "weather-few-clouds-symbolic",
         "Nyx Status",
-        "Weather, CPU, memory, network, sound and battery. What it shows is set under Bar Plugins.",
+        "Weather, CPU, memory, network, sound and battery. What it shows is set under Plugins.",
         move |on| strip_mark(&st, on),
     ));
     g.add(&bar_switch(
@@ -2299,23 +2294,22 @@ pub fn build_notifications(page: &Page) {
     widgets::keywords("popups toasts omarchy nyx notification center who shows receives");
     if nyx {
         let (s2, sv, wt, fp, seg) = (state.clone(), save.clone(), with_text.clone(), fill_pops.clone(), text_seg.clone());
-        let (r, _) =
-            widgets::switch_row("Show text in pop-ups", "", with_text.get(), move |on| {
-                s2.borrow_mut()["hide_popup_text"] = (!on).into();
-                sv();
-                wt.set(on);
-                fp();
-                let want = if on { "With" } else { "Title" };
-                let mut c = seg.first_child();
-                while let Some(child) = c {
-                    if let Some(b) = child.downcast_ref::<gtk::ToggleButton>()
-                        && b.label().is_some_and(|l| l.starts_with(want))
-                    {
-                        b.set_active(true);
-                    }
-                    c = child.next_sibling();
+        let (r, _) = widgets::switch_row("Show text in pop-ups", "", with_text.get(), move |on| {
+            s2.borrow_mut()["hide_popup_text"] = (!on).into();
+            sv();
+            wt.set(on);
+            fp();
+            let want = if on { "With" } else { "Title" };
+            let mut c = seg.first_child();
+            while let Some(child) = c {
+                if let Some(b) = child.downcast_ref::<gtk::ToggleButton>()
+                    && b.label().is_some_and(|l| l.starts_with(want))
+                {
+                    b.set_active(true);
                 }
-            });
+                c = child.next_sibling();
+            }
+        });
         g.add(&r);
         widgets::keywords("privacy preview text popups content");
     }

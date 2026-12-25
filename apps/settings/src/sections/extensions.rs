@@ -122,7 +122,7 @@ fn colour_tile(icon: &str, key: &str) -> gtk::Box {
 fn groups(sections: &[Section], ext_id: &str) -> Vec<(&'static str, &'static str, Vec<(&'static str, bool)>)> {
     let prefix = format!("{ext_id}.");
     let mut out: Vec<(&'static str, &'static str, Vec<(&'static str, bool)>)> = Vec::new();
-    for s in sections.iter().filter(|s| !s.group.is_empty() && s.shown()) {
+    for s in sections.iter().filter(|s| !s.group.is_empty() && s.shown() && crate::platform::parent_tab(s.id).is_none()) {
         let mine = s.id.starts_with(&prefix);
         match out.iter_mut().find(|(g, _, _)| *g == s.group) {
             Some((_, _, pages)) => pages.push((s.title, mine)),
@@ -166,7 +166,11 @@ fn ext_icon(e: &Extension, catalog: &[manage::Entry]) -> String {
 /// The group its pages are in: where the sidebar has them, or where its manifest puts them.
 fn ext_group(e: &Extension, sections: &[Section]) -> &'static str {
     let prefix = format!("{}.", e.id());
-    sections.iter().find(|s| s.id.starts_with(&prefix)).map(|s| s.group).unwrap_or_else(|| manifest_group(&e.manifest.category))
+    sections
+        .iter()
+        .find(|s| s.id.starts_with(&prefix))
+        .map(|s| s.group)
+        .unwrap_or_else(|| crate::platform::layout::group(&prefix, manifest_group(&e.manifest.category)))
 }
 
 mod loose {
@@ -228,6 +232,7 @@ glib::wrapper! {
 }
 
 pub(crate) fn shrinkable(content: &impl IsA<gtk::Widget>) -> Loose {
+    content.add_css_class("shrinks");
     let l: Loose = glib::Object::new();
     l.set_overflow(gtk::Overflow::Hidden);
     content.set_parent(&l);
@@ -309,7 +314,7 @@ fn map(e: &Extension, sections: &[Section], on: bool) -> gtk::Box {
     let theirs: Vec<&str> = all
         .iter()
         .find(|(g, _, _)| *g == group)
-        .map(|(_, _, p)| p.iter().filter(|(_, mine)| !mine).map(|(t, _)| *t).collect())
+        .map(|(_, _, p)| p.iter().filter(|(t, mine)| !mine && !pages.iter().any(|n| n.title == *t)).map(|(t, _)| *t).collect())
         .unwrap_or_default();
     let skip = theirs.len().saturating_sub(4);
     if skip > 0 {
@@ -392,7 +397,7 @@ fn show(holder: &gtk::Box, e: &Extension, catalog: &[manage::Entry], sections: &
         end.push(remove.upcast());
     }
     if has_update {
-        let update = gtk::Button::with_label("Update");
+        let update = widgets::text_button("Update");
         update.add_css_class("suggested-action");
         let e2 = e.clone();
         update.connect_clicked(move |b| {
@@ -441,7 +446,7 @@ fn show(holder: &gtk::Box, e: &Extension, catalog: &[manage::Entry], sections: &
         l.set_xalign(0.0);
         c.append(&l);
         if on && missing.is_empty() {
-            let again = gtk::Button::with_label("Look for devices");
+            let again = widgets::text_button("Look for devices");
             again.set_halign(gtk::Align::Start);
             again.connect_clicked(rescan);
             c.append(&again);
@@ -517,7 +522,7 @@ fn catalog_row(c: &manage::Entry) -> gtk::Box {
     if !missing.is_empty() {
         desc.push_str(&format!("\nNeeds <tt>{}</tt>, which isn't installed.", glib::markup_escape_text(&missing.join(", "))));
     }
-    let install = gtk::Button::with_label("Install");
+    let install = widgets::text_button("Install");
     let id = c.id.clone();
     install.connect_clicked(move |b| {
         let id = id.clone();
@@ -565,7 +570,7 @@ fn github_page(page: &Page) {
     let path = gtk::Entry::new();
     path.set_placeholder_text(Some("folder (optional)"));
     path.set_width_chars(14);
-    let add = gtk::Button::with_label("Install");
+    let add = widgets::text_button("Install");
     add.add_css_class("suggested-action");
     {
         let (repo, path) = (repo.clone(), path.clone());
@@ -642,7 +647,7 @@ pub fn build(page: &Page) {
     if !installed.iter().any(|e| e.id() == "asus") && cmd::present("asusctl") && is_asus_laptop() {
         let b = page
             .banner("<b>ASUS controls are now an extension.</b> Install it to get the ASUS and Aura Lighting pages back.", false);
-        let install = gtk::Button::with_label("Install");
+        let install = widgets::text_button("Install");
         install.add_css_class("suggested-action");
         install.set_valign(gtk::Align::Center);
         install.connect_clicked(|b| {
@@ -669,7 +674,7 @@ pub fn build(page: &Page) {
     };
     let g = page.group("");
     if waiting.is_empty() {
-        let check = gtk::Button::with_label("Check");
+        let check = widgets::text_button("Check");
         check.set_tooltip_text(Some("Settings also checks once a day when it opens"));
         check.connect_clicked(|b| {
             busy(
@@ -688,7 +693,7 @@ pub fn build(page: &Page) {
         g.add(&widgets::icon_row("software-update-available-symbolic", title, &checked, Some(check.upcast_ref())));
     } else {
         let names: Vec<&str> = waiting.iter().map(|e| e.manifest.name.as_str()).collect();
-        let update = gtk::Button::with_label("Update");
+        let update = widgets::text_button("Update");
         update.add_css_class("suggested-action");
         update.connect_clicked(|b| {
             busy(b, "Updating…", crate::backend::updates::update_extensions, |names| {

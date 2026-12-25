@@ -1039,8 +1039,7 @@ pub fn build(page: &Page) {
             let add = add_row();
             {
                 let (list, fill_rows) = (list.clone(), fill_rows.clone());
-                let click = gtk::GestureClick::new();
-                click.connect_released(move |_, _, _, _| {
+                widgets::opens(&add, move || {
                     let (list, fill_rows) = (list.clone(), fill_rows.clone());
                     add_layout_dialog(move |code, variant| {
                         let mut l = list.borrow_mut();
@@ -1054,7 +1053,6 @@ pub fn build(page: &Page) {
                         }
                     });
                 });
-                add.add_controller(click);
             }
             rows.append(&add);
             widgets::mark_first_rows(rows.upcast_ref());
@@ -1237,8 +1235,8 @@ fn add_layout_dialog(on_pick: impl Fn(String, String) + 'static) {
     card.append(&scroll);
     let buttons = widgets::hbox(8);
     buttons.set_halign(gtk::Align::End);
-    let cancel = gtk::Button::with_label("Cancel");
-    let add = gtk::Button::with_label("Add");
+    let cancel = widgets::text_button("Cancel");
+    let add = widgets::text_button("Add");
     add.add_css_class("suggested-action");
     add.set_sensitive(false);
     buttons.append(&cancel);

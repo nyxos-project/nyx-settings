@@ -347,7 +347,7 @@ fn fill_chips(
     };
     for (n, word) in list.iter().enumerate() {
         if !all && n >= SHOWN {
-            let more = gtk::Button::with_label(&format!("+{} more", list.len() - SHOWN));
+            let more = widgets::text_button(&format!("+{} more", list.len() - SHOWN));
             more.add_css_class("asst-chip-button");
             more.add_css_class("asst-more-chip");
             let refill = refill.clone();
@@ -355,7 +355,7 @@ fn fill_chips(
             flow_add(flow, &more);
             break;
         }
-        let b = gtk::Button::with_label(word);
+        let b = widgets::text_button(word);
         b.add_css_class("asst-chip-button");
         b.set_tooltip_text(Some(&format!("Take “{word}” off the list")));
         let (items, word, refill) = (items.clone(), word.clone(), refill.clone());
@@ -430,7 +430,7 @@ fn add_rule_form(tools: Vec<String>, again: &Again) -> gtk::Box {
     tool.set_enable_search(true);
     tool.set_hexpand(true);
     let choice = widgets::dropdown(&decisions(false), "confirm");
-    let add = gtk::Button::with_label("Add");
+    let add = widgets::text_button("Add");
     add.add_css_class("suggested-action");
     let opts = decisions(false);
     let (t, c, again) = (tool.clone(), choice.clone(), again.clone());

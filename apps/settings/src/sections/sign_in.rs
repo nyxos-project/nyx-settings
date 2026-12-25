@@ -206,7 +206,7 @@ const STYLES: [(&str, &str); 5] = [
 
 pub fn build(page: &Page) {
     if !available() {
-        let g = page.group("Sign-in & Security");
+        let g = page.group("Sign-in");
         g.add(&widgets::row(
             "Nyx Biometrics isn't installed",
             "Install it to sign in with your face, a fingerprint or a security key.",
@@ -224,7 +224,11 @@ pub fn build(page: &Page) {
     undo.set_tooltip_text(Some("Put the sign-in files back the way they were before the last change"));
     undo.connect_clicked(|_| in_terminal("nyx-authctl pam restore"));
     let content = roomy(&pv);
-    content.append(&head("What unlocks what", "Each place tries the ways in order. Your password always works too.", &[undo.upcast()]));
+    content.append(&head(
+        "What unlocks what",
+        "Each place tries the ways in order. Your password always works too.",
+        &[undo.upcast()],
+    ));
     let table = widgets::vbox(0);
     table.add_css_class("preview-card");
     table.add_css_class("sgn-table");
@@ -286,7 +290,8 @@ pub fn build(page: &Page) {
                     let r = widgets::row(f["message"].as_str().unwrap_or_default(), "", None);
                     match f["status"].as_str() {
                         Some("ok") => pill_row(&r, "OK", "ok"),
-                        Some("warn" | "missing" | "error") => pill_row(&r, "Check", "warn"),
+                        Some("warn" | "error") => pill_row(&r, "Check", "warn"),
+                        Some("missing") => pill_row(&r, "Not here", ""),
                         _ => {}
                     }
                     g.add(&r);
@@ -296,15 +301,10 @@ pub fn build(page: &Page) {
     });
     widgets::keywords("camera reader helper hardware check");
     more.add(&r);
-    let (r, _) = widgets::nav_row(
-        Some("edit-undo-symbolic"),
-        "If something goes wrong",
-        "Undo the last change, or recover",
-        "",
-        || {
+    let (r, _) =
+        widgets::nav_row(Some("edit-undo-symbolic"), "If something goes wrong", "Undo the last change, or recover", "", || {
             widgets::subpage("If something goes wrong", 600, recovery);
-        },
-    );
+        });
     widgets::keywords("undo restore rollback pam recovery");
     more.add(&r);
     page.plain_group("").add(&crate::kit::cross_links(&[("Lid & sleep", "power"), ("Lock Screen timing", "idle")]));
@@ -344,12 +344,20 @@ pub fn build(page: &Page) {
         }
         fingerprint_row(&ways_h, &s["fingerprint"], places("fingerprint"));
         keys_row(&ways_h, &s["keys"]);
-        let change = gtk::Button::with_label("Change");
+        let change = widgets::text_button("Change");
         change.connect_clicked(|_| {
             let me = gtk::glib::user_name().to_string_lossy().to_string();
             crate::platform::users::password_dialog(me, true);
         });
-        way_card(&ways_h, "dialog-password-symbolic", "Password", "Always available", "Always works, everywhere", true, &[change.upcast()]);
+        way_card(
+            &ways_h,
+            "dialog-password-symbolic",
+            "Password",
+            "Always available",
+            "Always works, everywhere",
+            true,
+            &[change.upcast()],
+        );
         widgets::keywords("password passwd change");
         auth_cards(&ways_h);
 
@@ -360,7 +368,7 @@ pub fn build(page: &Page) {
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|f| matches!(f["status"].as_str(), Some("warn" | "missing" | "error")))
+            .filter(|f| matches!(f["status"].as_str(), Some("warn" | "error")))
             .count();
         hw_value.set_text(&if checks == 0 { "All good".to_string() } else { format!("{checks} to check") });
         hw_value.remove_css_class(if checks == 0 { "sgn-check" } else { "sgn-good" });
@@ -469,9 +477,8 @@ fn unlock_table(table: &gtk::Box, status: &Value) {
     table.append(&head);
 
     let autologin = status["autologin"] == true;
-    let edits = SIGN_IN_CHANGES.with_borrow(|changes| {
-        changes.applying.iter().chain(&changes.pending).cloned().collect::<Vec<_>>()
-    });
+    let edits =
+        SIGN_IN_CHANGES.with_borrow(|changes| changes.applying.iter().chain(&changes.pending).cloned().collect::<Vec<_>>());
     for s in status["surfaces"].as_array().into_iter().flatten() {
         let key = s["key"].as_str().unwrap_or_default().to_string();
         let system = s["system"] == true;
@@ -557,11 +564,7 @@ fn unlock_table(table: &gtk::Box, status: &Value) {
                     check.set_tooltip_text(Some(&format!("{name} for {}", s["label"].as_str().unwrap_or_default())));
                     let (key, m) = (key.clone(), m.to_string());
                     check.connect_toggled(move |c| {
-                        queue_sign_in(SignInEdit {
-                            surface: key.clone(),
-                            method: m.clone(),
-                            enabled: c.is_active(),
-                        });
+                        queue_sign_in(SignInEdit { surface: key.clone(), method: m.clone(), enabled: c.is_active() });
                     });
                 } else {
                     check.set_sensitive(false);
@@ -589,7 +592,7 @@ fn apply_banners(banners: &gtk::Box, status: &Value) {
             true,
         );
         b.add_css_class("sgn-apply");
-        let apply = gtk::Button::with_label("Apply");
+        let apply = widgets::text_button("Apply");
         apply.set_valign(gtk::Align::Center);
         if !(key == "login" && status["autologin"] == true) {
             apply.add_css_class("suggested-action");
@@ -626,8 +629,7 @@ fn hands_free_row(parent: &gtk::Box) {
     widgets::keywords("hands-free face authentication confirmation sudo administrator prompts");
     cmd::run_async(&[IRLUME, "auth", "consent", "status"], move |result| {
         let output = result.unwrap_or_default();
-        let mode = output.lines()
-            .find_map(|line| line.strip_prefix("[consent] privileged face authentication: "));
+        let mode = output.lines().find_map(|line| line.strip_prefix("[consent] privileged face authentication: "));
         let on = match mode {
             Some(mode) if mode.starts_with("hands-free (") => true,
             Some(mode) if mode.starts_with("confirmation required (") => false,
@@ -656,7 +658,11 @@ fn hands_free_row(parent: &gtk::Box) {
             }
             cmd::run_async(&args, move |result| {
                 match result {
-                    Ok(_) => window::toast(if enabled { "Hands-free face authentication is on" } else { "Face confirmation is required" }),
+                    Ok(_) => window::toast(if enabled {
+                        "Hands-free face authentication is on"
+                    } else {
+                        "Face confirmation is required"
+                    }),
                     Err(error) => window::toast(&format!("Couldn't change face confirmation: {error}")),
                 }
                 window::rebuild_if_built(ID);
@@ -767,10 +773,13 @@ fn stream_verification(
             } else {
                 "no-match"
             };
-            return setup_verdict(&serde_json::json!({
-                "event": "result", "terminal": true,
-                "data": { "granted": result["granted"], "live": result["live"], "refusal": refusal }
-            }).to_string());
+            return setup_verdict(
+                &serde_json::json!({
+                    "event": "result", "terminal": true,
+                    "data": { "granted": result["granted"], "live": result["live"], "refusal": refusal }
+                })
+                .to_string(),
+            );
         }
         // Irlume's released versions check a face without sending pictures of it.
         if previews && value["Error"] == "bad request" {
@@ -903,22 +912,23 @@ fn face_setup(mode: FaceSetup) {
     cmd::background(
         || (cmd::run(&[IRLUME, "camera-mode"]), verification_uses_infrared_only()),
         move |(result, infrared)| {
-        preview_mode.set(infrared);
-        let Some(preview) = preview_ref.upgrade() else { return };
-        if !preview.is_mapped() {
-            return;
-        }
-        clear(&preview);
-        if let Some(device) = result.as_deref().ok().and_then(setup_camera) {
-            let view = crate::ext::media::camera_preview("Camera preview", "", device, true);
-            preview.append(&view.widget);
-            *preview_camera.borrow_mut() = Some(view);
-        } else {
-            let message = widgets::label("The camera preview is unavailable. You can still start the face scan.", "dim");
-            message.set_wrap(true);
-            preview.append(&message);
-        }
-    });
+            preview_mode.set(infrared);
+            let Some(preview) = preview_ref.upgrade() else { return };
+            if !preview.is_mapped() {
+                return;
+            }
+            clear(&preview);
+            if let Some(device) = result.as_deref().ok().and_then(setup_camera) {
+                let view = crate::ext::media::camera_preview("Camera preview", "", device, true);
+                preview.append(&view.widget);
+                *preview_camera.borrow_mut() = Some(view);
+            } else {
+                let message = widgets::label("The camera preview is unavailable. You can still start the face scan.", "dim");
+                message.set_wrap(true);
+                preview.append(&message);
+            }
+        },
+    );
 
     let verification_view = gtk::Overlay::new();
     let verification_picture = gtk::Picture::new();
@@ -941,8 +951,8 @@ fn face_setup(mode: FaceSetup) {
 
     let actions = widgets::hbox(8);
     actions.set_halign(gtk::Align::End);
-    let close = gtk::Button::with_label("Close");
-    let action = gtk::Button::with_label(match mode {
+    let close = widgets::text_button("Close");
+    let action = widgets::text_button(match mode {
         FaceSetup::Verify => "Verify face",
         FaceSetup::Enroll => "Enroll face",
         FaceSetup::Replace => "Replace profile",
@@ -1001,8 +1011,14 @@ fn face_setup(mode: FaceSetup) {
             close.set_label("Cancel");
             verification_status.set_visible(true);
             verification_view.set_visible(!rgb_preview);
-            let (action, close, instruction, result, view, preview) =
-                (action.downgrade(), close.clone(), instruction.clone(), result.clone(), verification_view.clone(), preview.clone());
+            let (action, close, instruction, result, view, preview) = (
+                action.downgrade(),
+                close.clone(),
+                instruction.clone(),
+                result.clone(),
+                verification_view.clone(),
+                preview.clone(),
+            );
             let connection = verify_with_preview(&verification_picture, &verification_status, rgb_preview, move |outcome| {
                 view.set_visible(false);
                 let Some(action) = action.upgrade() else { return };
@@ -1098,8 +1114,12 @@ fn setup_verdict(output: &str) -> Result<(), String> {
         return match (data["granted"].as_bool(), data["live"].as_bool(), data["refusal"].as_str()) {
             (Some(true), Some(true), _) => Ok(()),
             (_, _, Some("policy")) => Err("Irlume refused to start verification. Check the Irlume diagnostics.".into()),
-            (_, _, Some("not-live")) => Err("Irlume couldn't verify liveness. Face the camera in even light and try again.".into()),
-            (Some(false), Some(true), _) => Err("Your face didn't match the saved profile. Center your face and try again.".into()),
+            (_, _, Some("not-live")) => {
+                Err("Irlume couldn't verify liveness. Face the camera in even light and try again.".into())
+            }
+            (Some(false), Some(true), _) => {
+                Err("Your face didn't match the saved profile. Center your face and try again.".into())
+            }
             _ => Err("Irlume didn't verify your face. Check the camera and try again.".into()),
         };
     }
@@ -1114,13 +1134,16 @@ mod face_setup_tests {
     #[test]
     fn setup_reports_success_only_for_a_completed_live_match() {
         assert!(setup_verdict(r#"{"event":"result","terminal":true,"data":{"granted":true,"live":true}}"#).is_ok());
-        assert!(setup_verdict(r#"{"event":"result","terminal":true,"data":{"granted":false,"live":false,"refusal":"not-live"}}"#).is_err());
+        assert!(
+            setup_verdict(r#"{"event":"result","terminal":true,"data":{"granted":false,"live":false,"refusal":"not-live"}}"#)
+                .is_err()
+        );
         assert!(setup_verdict(r#"{"event":"capturing","terminal":false,"data":{}}"#).is_err());
     }
 
     #[test]
     fn preview_rejects_malformed_frames() {
-        assert_eq!(decode_preview(&serde_json::json!({"width":1,"height":1,"luma":"cf"})), Some((1,1,vec![207,207,207])));
+        assert_eq!(decode_preview(&serde_json::json!({"width":1,"height":1,"luma":"cf"})), Some((1, 1, vec![207, 207, 207])));
         assert!(decode_preview(&serde_json::json!({"width":1,"height":1,"luma":"00ff"})).is_none());
         assert!(decode_preview(&serde_json::json!({"width":161,"height":1,"luma":"01"})).is_none());
     }
@@ -1143,13 +1166,13 @@ fn face_row(h: &gtk::Box, face: &Value, places: usize) {
         } else {
             "A colour camera only shows someone is there, so it only unlocks the lock screen."
         };
-        let b = gtk::Button::with_label("Manage");
+        let b = widgets::text_button("Manage");
         b.connect_clicked(|_| in_terminal("nyx-authctl face manage"));
         controls.push(b.upcast());
         if face["backend"] == "Irlume" {
-            let verify = gtk::Button::with_label("Verify");
+            let verify = widgets::text_button("Verify");
             verify.connect_clicked(|_| face_setup(FaceSetup::Verify));
-            let replace = gtk::Button::with_label("Re-enroll");
+            let replace = widgets::text_button("Re-enroll");
             replace.connect_clicked(|_| face_setup(FaceSetup::Replace));
             controls.push(overflow(&[verify, replace]));
         }
@@ -1161,7 +1184,7 @@ fn face_row(h: &gtk::Box, face: &Value, places: usize) {
         };
         (detail, format!("{about}. {reach}"), true)
     } else if face["installed"] == true {
-        let b = gtk::Button::with_label("Set up");
+        let b = widgets::text_button("Set up");
         b.add_css_class("suggested-action");
         let guided = face["backend"] == "Irlume";
         b.connect_clicked(move |_| {
@@ -1176,7 +1199,7 @@ fn face_row(h: &gtk::Box, face: &Value, places: usize) {
         ("Not set up".to_string(), tip, false)
     } else {
         let backend = face["backend"].as_str().unwrap_or("Irlume").to_lowercase();
-        let b = gtk::Button::with_label("Install");
+        let b = widgets::text_button("Install");
         b.connect_clicked(move |_| in_terminal(&format!("yay -S {backend}")));
         controls.push(b.upcast());
         ("Not turned on".to_string(), face["reason"].as_str().unwrap_or("").to_string(), false)
@@ -1192,7 +1215,7 @@ fn fingerprint_row(h: &gtk::Box, fp: &Value, places: usize) {
         Some("ready") => {
             let readers = fp["readers"].as_array().cloned().unwrap_or_default();
             let name = readers.first().and_then(|r| r["name"].as_str()).unwrap_or("Fingerprint reader").to_string();
-            let b = gtk::Button::with_label(if n == 0 { "Set up" } else { "Add a finger" });
+            let b = widgets::text_button(if n == 0 { "Set up" } else { "Add a finger" });
             b.connect_clicked(|_| in_terminal("nyx-authctl finger enroll"));
             controls.push(b.upcast());
             if n == 0 {
@@ -1206,14 +1229,15 @@ fn fingerprint_row(h: &gtk::Box, fp: &Value, places: usize) {
             }
         }
         Some("not-installed") => {
-            let b = gtk::Button::with_label("Install");
+            let b = widgets::text_button("Install");
             b.connect_clicked(|_| in_terminal("sudo pacman -S --needed fprintd libfprint"));
             controls.push(b.upcast());
             ("Not turned on".to_string(), "A reader is connected, but fprintd isn't installed".to_string())
         }
-        Some("error") => {
-            ("Not answering".to_string(), format!("The fingerprint service didn't answer: {}", fp["message"].as_str().unwrap_or("")))
-        }
+        Some("error") => (
+            "Not answering".to_string(),
+            format!("The fingerprint service didn't answer: {}", fp["message"].as_str().unwrap_or("")),
+        ),
         _ => ("No reader found".to_string(), "A supported USB reader works too".to_string()),
     };
     crate::capability::rebuild_on(&["hw:fingerprint"], "sign-in");
@@ -1245,7 +1269,7 @@ fn keys_row(h: &gtk::Box, keys: &Value) {
         1 => ("1 added".to_string(), format!("{}. Add a backup too", names[0])),
         n => (format!("{n} added"), names.join(", ")),
     };
-    let b = gtk::Button::with_label(if keys.is_empty() { "Add" } else { "Manage" });
+    let b = widgets::text_button(if keys.is_empty() { "Add" } else { "Manage" });
     let ready = !keys.is_empty();
     b.connect_clicked(move |_| {
         let keys = keys.clone();

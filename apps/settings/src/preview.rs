@@ -197,10 +197,11 @@ pub fn window_style_stage() -> gtk::DrawingArea {
             rounded(cr, 10.0 + if i == 0 { 0.0 } else { 12.0 + i as f64 * 9.0 }, 7.0, if i == 0 { 16.0 } else { 6.0 }, 6.0, 2.0);
             let _ = cr.fill();
         }
-        if let Some(e) = text(cr, "Fri 14:17", 10.0) {
+        let clock = crate::units::clock_now("%a {}");
+        if let Some(e) = text(cr, &clock, 10.0) {
             set(cr, p.text, 0.9);
             cr.move_to(w / 2.0 - e.width() / 2.0 - e.x_bearing(), bar_h / 2.0 - e.height() / 2.0 - e.y_bearing());
-            let _ = cr.show_text("Fri 14:17");
+            let _ = cr.show_text(&clock);
         }
         for i in 0..3 {
             set(cr, p.text, 0.6);

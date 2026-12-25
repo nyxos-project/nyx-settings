@@ -477,7 +477,7 @@ pub(super) fn own_page(page: &Page) {
                     None => format!("Workspace {id}"),
                 };
                 let buttons = widgets::hbox(6);
-                let e = gtk::Button::with_label("Change");
+                let e = widgets::text_button("Change");
                 let rf = refresh.clone();
                 e.connect_clicked(move |_| {
                     if let Some(rf) = rf.clone() {

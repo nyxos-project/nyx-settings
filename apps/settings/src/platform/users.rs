@@ -267,28 +267,18 @@ impl Detail {
 
         let card = widgets::vbox(0);
         card.add_css_class("settings-card");
-        {
+        // Your own password and ways in are beside this.
+        if !is_me {
             let login = p.login.clone();
-            let (r, _) = widgets::button_row(
-                "Password",
-                "An administrator's password is asked for.",
-                if is_me { "Change…" } else { "Set a new one…" },
-                move |_| password_dialog(login.clone(), is_me),
-            );
+            let (r, _) =
+                widgets::button_row("Password", "An administrator's password is asked for.", "Set a new one…", move |_| {
+                    password_dialog(login.clone(), false)
+                });
             r.prepend(&widgets::tile("changes-prevent-symbolic"));
             r.add_css_class("with-tile");
             card.append(&r);
         }
-        if is_me {
-            let (r, _) = widgets::nav_row(
-                Some("auth-fingerprint-symbolic"),
-                "Face and fingerprint",
-                "Set up in Sign-in & Security.",
-                "",
-                || window::navigate("sign-in"),
-            );
-            card.append(&r);
-        } else {
+        if !is_me {
             card.append(&widgets::icon_row(
                 "auth-fingerprint-symbolic",
                 "Face and fingerprint",
@@ -420,7 +410,7 @@ pub fn build(page: &Page) {
     let g = page.group("People");
     let rows: Rc<RefCell<Vec<gtk::Box>>> = Rc::default();
     {
-        let edit = gtk::Button::with_label("Edit");
+        let edit = widgets::text_button("Edit");
         let (detail, person, rows2) = (detail.clone(), mine.clone(), rows.clone());
         let r = widgets::row(&mine.title(), &format!("{me} · {}", mine.role()), Some(edit.upcast_ref()));
         r.prepend(&avatar(&mine.full_name, &me, 34));
@@ -476,7 +466,7 @@ pub fn build(page: &Page) {
         widgets::keywords(&format!("{} administrator admin password remove", person.login));
         g.add(&r);
     }
-    let add = gtk::Button::with_label("Add");
+    let add = widgets::text_button("Add");
     add.add_css_class("accent");
     let shell = everyone.default_shell();
     add.connect_clicked(move |_| add_dialog(shell.clone()));
@@ -505,7 +495,7 @@ pub fn build(page: &Page) {
     widgets::keywords("password passwd change");
     g.add(&r);
 
-    let (r, _) = widgets::nav_row(None, "Sign-in & Security", "Face, fingerprint, keys", "", || window::navigate("sign-in"));
+    let (r, _) = widgets::nav_row(None, "Sign-in", "Face, fingerprint, keys", "", || window::navigate("sign-in"));
     widgets::keywords("sign in security face fingerprint keys ssh");
     g.add(&r);
 

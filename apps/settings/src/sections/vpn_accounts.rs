@@ -101,11 +101,7 @@ const PROVIDERS: &[Provider] = &[
         desc: "Sign in with the activation code from your account",
         install: "yay -S --needed expressvpn && sudo systemctl enable --now expressvpn-service.service",
         tools: &["expressvpnctl", "expressvpn"],
-        sign_in: SignIn::Code {
-            label: "Activation code",
-            help: "https://www.expressvpn.com/setup",
-            run: express_login,
-        },
+        sign_in: SignIn::Code { label: "Activation code", help: "https://www.expressvpn.com/setup", run: express_login },
         account: Some(express_account),
         sign_out: Some(express_logout),
         group: None,
@@ -328,9 +324,7 @@ pub fn build(page: &Page) {
         ));
     }
     g.add(&super::accounts::add_row("Add a VPN", || show_add(true)));
-    widgets::keywords(
-        "vpn control center tile nordvpn expressvpn proton mullvad surfshark pia windscribe wireguard openvpn",
-    );
+    widgets::keywords("vpn control center tile nordvpn expressvpn proton mullvad surfshark pia windscribe wireguard openvpn");
 }
 
 /// Accounts › VPN: provider accounts (signing in), imported WireGuard and
@@ -342,9 +336,7 @@ pub fn page(page: &Page) {
     }
     let pv = page.split();
     pv.head("Accounts", "", &[]);
-    pv.add(&crate::kit::consequence(
-        "Add provider accounts and profiles here. Connect and tunnels live under Network → VPN.",
-    ));
+    pv.add(&crate::kit::consequence("Add provider accounts and profiles here. Connect and tunnels live under Network → VPN."));
     let card = crate::kit::rich_card();
     let current = chosen();
     let set_up = installed();
@@ -363,7 +355,7 @@ pub fn page(page: &Page) {
     for p in PROVIDERS.iter().filter(|p| has_app(p)) {
         g.add(&provider_row(*p));
     }
-    let add = gtk::Button::with_label("Add");
+    let add = widgets::text_button("Add");
     add.add_css_class("accent");
     add.connect_clicked(|_| show_add(true));
     g.add(&widgets::row("Add a VPN account", "Provider login or credentials", Some(add.upcast_ref())));
@@ -384,7 +376,7 @@ pub fn page(page: &Page) {
         });
         g.add(&widgets::row(&name, &format!("{kind} · Ready"), Some(del.upcast_ref())));
     }
-    let import = gtk::Button::with_label("Import");
+    let import = widgets::text_button("Import");
     import.connect_clicked(|_| show_add(true));
     g.add(&widgets::row("Import a profile", ".conf or .ovpn", Some(import.upcast_ref())));
     widgets::keywords("vpn import profile wireguard openvpn conf ovpn file");
@@ -408,7 +400,7 @@ pub fn network_page(page: &Page) {
     pv.add(&crate::kit::consequence(&match &active {
         Some(name) => format!("Connected through {name}."),
         None if set_up.is_empty() => "No VPN yet. Add a provider or a profile under Accounts → VPN.".to_string(),
-        None => "No tunnel connected. Connect one on the left.".to_string(),
+        None => "No tunnel connected. The VPN switch connects one.".to_string(),
     }));
     let card = crate::kit::rich_card();
     let (r, _) = crate::kit::rich_row(
@@ -424,6 +416,8 @@ pub fn network_page(page: &Page) {
     }
     pv.add(&card);
     pv.foot("emblem-ok-symbolic", "Import profiles and add provider accounts under Accounts → VPN.");
+    let g = page.group("Connection");
+    super::network::vpn_row(&g);
     super::network::tailscale_group(page);
     services(page, || {
         ADDING.with(|a| a.set(true));
@@ -449,11 +443,8 @@ fn active_vpn() -> Option<String> {
 
 /// Every service set up, as (id, name), the way the Control Center names them.
 fn installed() -> Vec<(String, String)> {
-    let mut services: Vec<(String, String)> = PROVIDERS
-        .iter()
-        .filter(|p| has_app(p))
-        .map(|p| (p.id.to_string(), p.name.to_string()))
-        .collect();
+    let mut services: Vec<(String, String)> =
+        PROVIDERS.iter().filter(|p| has_app(p)).map(|p| (p.id.to_string(), p.name.to_string())).collect();
     services.extend(nm_vpns().into_iter().map(|(name, uuid, _)| (format!("nm:{uuid}"), name)));
     services
 }
@@ -472,14 +463,17 @@ pub fn nm_connections() -> (Vec<(String, String)>, Option<String>) {
 /// Each VPN set up, with signing in and out or removing it (Network › VPN services).
 fn services(page: &Page, on_add: impl Fn() + 'static) {
     let g = page.group("VPN");
-    g.note("The VPN switch on Network connects the one chosen here.");
+    g.note("The VPN switch connects the one chosen here.");
     let services = installed();
     if services.len() > 1 {
         let current = chosen().filter(|c| services.iter().any(|(id, _)| id == c)).unwrap_or_else(|| services[0].0.clone());
-        let (r, _) =
-            widgets::choice_row("The one the switch connects", "On Network, and in the Control Center if it's installed.", services.clone(), &current, |id| {
-                set_chosen(&id)
-            });
+        let (r, _) = widgets::choice_row(
+            "The one the switch connects",
+            "On Network, and in the Control Center if it's installed.",
+            services.clone(),
+            &current,
+            |id| set_chosen(&id),
+        );
         g.add(&r);
     }
     let mut any = false;
@@ -597,7 +591,7 @@ fn provider_row(p: Provider) -> gtk::Box {
             (what, spinner.upcast())
         }
         State::NotInstalled => {
-            let b = gtk::Button::with_label("Install");
+            let b = widgets::text_button("Install");
             b.add_css_class("suggested-action");
             b.connect_clicked(move |_| install(p));
             (p.desc.to_string(), b.upcast())
@@ -608,7 +602,7 @@ fn provider_row(p: Provider) -> gtk::Box {
         }
         State::Checking => (format!("{} · checking…", p.desc), gtk::Spinner::new().upcast()),
         State::SignedOut | State::Installed => {
-            let b = gtk::Button::with_label("Sign in");
+            let b = widgets::text_button("Sign in");
             b.add_css_class("suggested-action");
             b.connect_clicked(move |_| sign_in(p));
             ("Installed · not signed in".to_string(), b.upcast())
@@ -628,7 +622,7 @@ fn provider_row(p: Provider) -> gtk::Box {
                 });
                 controls.append(&b);
             }
-            (format!("Signed in · {name} · connect it on Network"), controls.upcast())
+            (format!("Signed in · {name} · connect it with the VPN switch"), controls.upcast())
         }
     };
     widgets::icon_row("security-high-symbolic", p.name, &gtk::glib::markup_escape_text(&desc), Some(&control))
@@ -668,7 +662,10 @@ fn install(p: Provider) {
         if p.group.is_some_and(|g| !in_session_group(g)) {
             failed(
                 &format!("{} is installed", p.name),
-                &format!("Log out and back in once, then come back here and choose Sign in. Your account just joined the {} group, and this session started before that.", p.group.unwrap_or_default()),
+                &format!(
+                    "Log out and back in once, then come back here and choose Sign in. Your account just joined the {} group, and this session started before that.",
+                    p.group.unwrap_or_default()
+                ),
             );
             refresh();
         } else {
@@ -690,9 +687,11 @@ fn sign_in(p: Provider) {
         SignIn::Code { label, help, run } => {
             let name = p.name;
             let help_page = help;
-            window::toast_action(&format!("Your {} is on your {name} account page", label.to_lowercase()), "Open it", move || {
-                cmd::spawn(&["xdg-open", help_page])
-            });
+            window::toast_action(
+                &format!("Your {} is on your {name} account page", label.to_lowercase()),
+                "Open it",
+                move || cmd::spawn(&["xdg-open", help_page]),
+            );
             crate::dialog::ask(
                 &format!("Sign in to {name}"),
                 &format!("Type the {} from your {name} account ({help}).", label.to_lowercase()),

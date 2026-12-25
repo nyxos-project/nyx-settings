@@ -89,8 +89,7 @@ pub fn watch(page: &widgets::Page, id: &'static str, seen: String) {
 
 /// "5.3 GB", "640 MB".
 pub fn size(bytes: u64) -> String {
-    let gb = bytes as f64 / 1e9;
-    if gb >= 1.0 { format!("{gb:.1} GB") } else { format!("{:.0} MB", bytes as f64 / 1e6) }
+    crate::backend::sysinfo::bytes_text(bytes)
 }
 
 /// The capabilities AI Core lists, in words.
@@ -463,19 +462,7 @@ pub fn empty_card(icon: &str, title: &str, text: &str) -> gtk::Box {
 
 /// Clicking anywhere on `row` runs `f` (for rows that pick something).
 pub fn on_click(row: &impl IsA<gtk::Widget>, f: impl Fn() + 'static) {
-    row.set_cursor_from_name(Some("pointer"));
-    let click = gtk::GestureClick::new();
-    click.connect_released(move |g, _, x, y| {
-        // A click on a button inside the row is the button's own.
-        let inner = g.widget().and_then(|w| w.pick(x, y, gtk::PickFlags::DEFAULT));
-        if inner.is_some_and(|w| {
-            std::iter::successors(Some(w), |w| w.parent()).any(|w| w.is::<gtk::Button>() || w.is::<gtk::DropDown>())
-        }) {
-            return;
-        }
-        f();
-    });
-    row.add_controller(click);
+    widgets::opens(row, f);
 }
 
 pub fn clear(b: &gtk::Box) {
@@ -490,8 +477,8 @@ mod tests {
 
     #[test]
     fn words() {
-        assert_eq!(size(5_300_000_000), "5.3 GB");
-        assert_eq!(size(640_000_000), "640 MB");
+        assert_eq!(size(5 << 30), "5.0 GB");
+        assert_eq!(size(640 << 20), "640 MB");
         let m: Value = serde_json::from_str(r#"{"capabilities":["chat","vision","nope"]}"#).unwrap();
         assert_eq!(capabilities(&m), ["Chat", "Vision"]);
         assert!(has(&m, "vision") && !has(&m, "embedding"));

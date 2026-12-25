@@ -121,7 +121,7 @@ fn profile_label(p: &str) -> String {
     match p {
         "power-saver" => "Quiet".to_string(),
         "balanced" => "Balanced".to_string(),
-        "performance" => "Fast".to_string(),
+        "performance" => "Performance".to_string(),
         other => other.to_string(),
     }
 }

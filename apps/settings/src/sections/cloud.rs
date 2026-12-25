@@ -237,7 +237,7 @@ fn append_preferences(body: &gtk::Box, remote: Remote, close: glib::WeakRef<gtk:
         "Cache and bandwidth changes take effect on the next connection. Pending uploads are retained.",
         "dim",
     ));
-    let save = gtk::Button::with_label("Save");
+    let save = widgets::text_button("Save");
     let r = remote.clone();
     let weak = close.clone();
     save.connect_clicked(move |_| {
@@ -258,7 +258,7 @@ fn append_preferences(body: &gtk::Box, remote: Remote, close: glib::WeakRef<gtk:
     });
     body.append(&save);
     let r = remote.clone();
-    let reauth = gtk::Button::with_label("Sign in again");
+    let reauth = widgets::text_button("Sign in again");
     reauth.connect_clicked(move |_| {
         if r.native_account {
             let Some(id)=r.account_id.clone()else{window::toast("The native account link is unavailable.");return;};
@@ -417,7 +417,7 @@ pub(super) fn onboarding(replace: Option<Remote>, link_account: Option<String>) 
     let status = widgets::label("", "dim");
     status.set_wrap(true);
     body.append(&status);
-    let next = gtk::Button::with_label("Connect");
+    let next = widgets::text_button("Connect");
     body.append(&next);
     let question_body = widgets::vbox(6);
     body.append(&question_body);
@@ -515,7 +515,7 @@ fn setup_step(
         body.append(&row);
         let cache = field(body, "Cache target (MiB, soft limit)", "2048", false);
         let bandwidth = field(body, "Bandwidth limit (blank is unlimited)", "", false);
-        let finish = gtk::Button::with_label("Test and save");
+        let finish = widgets::text_button("Test and save");
         body.append(&finish);
         let status = status.clone();
         let start = start.clone();
@@ -548,7 +548,7 @@ fn setup_step(
         option["Default"].as_str().unwrap_or(""),
         option["IsPassword"].as_bool().unwrap_or(false),
     );
-    let next = gtk::Button::with_label("Continue");
+    let next = widgets::text_button("Continue");
     body.append(&next);
     let weak_body = body.downgrade();
     let status = status.clone();
@@ -600,7 +600,7 @@ fn append_connection_controls(body: &gtk::Box, remote: &Remote) {
     let status = widgets::label(&format!("Storage: {} · {}", remote.connection.replace('_', " "), remote.mount_status), "dim");
     status.set_wrap(true);
     body.append(&status);
-    let refresh = gtk::Button::with_label("Refresh status");
+    let refresh = widgets::text_button("Refresh status");
     let id = remote.id.clone();
     let output = status.downgrade();
     refresh.connect_clicked(move |button| {
@@ -632,7 +632,7 @@ fn append_connection_controls(body: &gtk::Box, remote: &Remote) {
     });
     let controls = widgets::hbox(6);
     for (label, action) in [("Connect", 0), ("Disconnect", 1), ("Test connection", 2)] {
-        let b = gtk::Button::with_label(label);
+        let b = widgets::text_button(label);
         let id = remote.id.clone();
         b.connect_clicked(move |_| {
             let id = id.clone();
@@ -667,7 +667,7 @@ fn service_controls(body: &gtk::Box, remote: &Remote) {
         false,
     );
     body.append(&widgets::label("Cloud Notes keeps immutable Markdown revisions in this folder to protect simultaneous edits. Existing personal WebDAV sync settings remain available in Notes.","dim"));
-    let save = gtk::Button::with_label("Save services");
+    let save = widgets::text_button("Save services");
     let remote = remote.clone();
     save.connect_clicked(move |button| {
         let notes = nyx_cloud::NotesPreferences {

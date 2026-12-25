@@ -293,17 +293,18 @@ fn draw_map(cr: &gtk::cairo::Context, p: &sketch::Pal, accent: sketch::Rgb, w: f
     if let Ok(utc) = glib::DateTime::now_utc() {
         let hours = utc.hour() as f64 + utc.minute() as f64 / 60.0;
         let sun = (12.0 - hours) * 15.0;
-        let strips = 120;
-        for i in 0..strips {
-            let lon = -180.0 + (i as f64 + 0.5) * 360.0 / strips as f64;
+        // One shade from edge to edge, so no seams show.
+        let night = sketch::mix(p.surface, (0.0, 0.0, 0.0), 0.6);
+        let shade = gtk::cairo::LinearGradient::new(px(-180.0), 0.0, px(180.0), 0.0);
+        for i in 0..=120 {
+            let lon = -180.0 + i as f64 * 3.0;
             let d = ((lon - sun).rem_euclid(360.0) - 180.0).abs();
             let dark = ((180.0 - d - 84.0) / 12.0).clamp(0.0, 1.0);
-            if dark > 0.0 {
-                sketch::set(cr, sketch::mix(p.surface, (0.0, 0.0, 0.0), 0.6), 0.55 * dark);
-                let x0 = px(lon - 180.0 / strips as f64);
-                cr.rectangle(x0, oy, 600.0 * s / strips as f64 + 0.5, 240.0 * s);
-                let _ = cr.fill();
-            }
+            shade.add_color_stop_rgba(i as f64 / 120.0, night.0, night.1, night.2, 0.55 * dark);
+        }
+        if cr.set_source(&shade).is_ok() {
+            cr.rectangle(ox, oy, 600.0 * s, 240.0 * s);
+            let _ = cr.fill();
         }
     }
 
@@ -390,8 +391,12 @@ fn draw_map(cr: &gtk::cairo::Context, p: &sketch::Pal, accent: sketch::Rgb, w: f
         let _ = cr.fill();
         let text = format!("{} {}", city(zone), time_text(zone, v.twelve));
         let Ok(e) = cr.text_extents(&text) else { continue };
-        sketch::set(cr, p.text, 0.75);
-        cr.move_to(if x + 7.0 + e.width() < w - 4.0 { x + 7.0 } else { x - 7.0 - e.width() }, y + 3.5);
+        let tx = if x + 9.0 + e.width() < w - 4.0 { x + 9.0 } else { x - 9.0 - e.width() };
+        sketch::set(cr, p.bg, 0.75);
+        sketch::rounded(cr, tx - 4.0, y - 7.5, e.width() + 8.0, 15.0, 4.0);
+        let _ = cr.fill();
+        sketch::set(cr, p.text, 0.9);
+        cr.move_to(tx, y + 3.5);
         let _ = cr.show_text(&text);
         cr.new_path();
     }
@@ -778,7 +783,7 @@ pub fn region(page: &Page) {
     card.add_css_class("nxr-map");
     let map = {
         let v = view.clone();
-        widgets::drawing(220, move |cr, p, accent, w, h| draw_map(cr, p, accent, w, h, &v.borrow()))
+        widgets::drawing(220, move |cr, p, _, w, h| draw_map(cr, p, p.accent, w, h, &v.borrow()))
     };
     card.append(&map);
     let legend_slot = widgets::hbox(0);
@@ -1018,8 +1023,17 @@ pub fn region(page: &Page) {
     widgets::keywords("formats date number money currency week");
 
     let g = page.group("More");
-    let clock = cmd::output(&["date", "+%A %e %B, %H:%M"]).unwrap_or_default();
-    let (r, _) = widgets::info_row("Now", clock.split_whitespace().collect::<Vec<_>>().join(" ").as_str());
+    let (r, now) = widgets::info_row("Now", &crate::units::clock_now("%A %-d %B, {}"));
+    // It follows the clock, and the 24-hour switch, while it's on screen.
+    let weak = now.downgrade();
+    glib::timeout_add_seconds_local(1, move || {
+        let Some(l) = weak.upgrade() else { return glib::ControlFlow::Break };
+        let text = crate::units::clock_now("%A %-d %B, {}");
+        if l.is_mapped() && l.text() != text {
+            l.set_text(&text);
+        }
+        glib::ControlFlow::Continue
+    });
     g.add(&r);
     let kb = if s.keyboard_layout.is_empty() { "us".to_string() } else { s.keyboard_layout.clone() };
     let mut keyboards = options(KEYBOARDS);

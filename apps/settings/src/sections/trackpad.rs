@@ -324,7 +324,7 @@ pub fn build(page: &Page) {
             ),
             true,
         );
-        let off = gtk::Button::with_label("Turn those off");
+        let off = widgets::text_button("Turn those off");
         off.set_valign(gtk::Align::Center);
         off.set_tooltip_text(Some("Comments out their hl.gesture lines. Each file is backed up first."));
         off.connect_clicked(|_| match gestures::disable_foreign() {

@@ -447,13 +447,13 @@ fn when_words(ms: u64) -> String {
     let days = now.ymd();
     let yesterday = now.add_days(-1).map(|d| d.ymd()).ok();
     let format = if t.ymd() == days {
-        "Today at %H:%M"
+        "Today at {}"
     } else if Some(t.ymd()) == yesterday {
-        "Yesterday at %H:%M"
+        "Yesterday at {}"
     } else {
-        "%e %b at %H:%M"
+        "%-d %b at {}"
     };
-    t.format(format).map(|s| s.trim().to_string()).unwrap_or_default()
+    crate::units::clock(&t, format)
 }
 
 /// Speed tests and the last problem, one level down.

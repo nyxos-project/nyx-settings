@@ -211,19 +211,18 @@ pub fn build(page: &Page) {
         if i == 0 {
             r.add_css_class("picked");
         }
-        let click = gtk::GestureClick::new();
         {
-            let (show, p, rows, r2) = (show.clone(), p.clone(), rows.clone(), r.clone());
-            click.connect_released(move |_, _, _, _| {
+            let (show, p, rows, r2) = (show.clone(), p.clone(), rows.clone(), r.downgrade());
+            widgets::opens(&r, move || {
                 for row in rows.borrow().iter() {
                     row.remove_css_class("picked");
                 }
-                r2.add_css_class("picked");
+                if let Some(r) = r2.upgrade() {
+                    r.add_css_class("picked");
+                }
                 show(&p);
             });
         }
-        r.add_controller(click);
-        r.set_cursor_from_name(Some("pointer"));
         rows.borrow_mut().push(r.clone());
         card.append(&r);
     }

@@ -1,5 +1,5 @@
 //! Workspace profiles: named sets of workspaces ("Work", "Home"), each with how many
-//! workspaces always exist, what each one is like (set under Tiling & Workspaces while
+//! workspaces always exist, what each one is like (set under Windows while
 //! the profile is active) and which apps open on which workspace. Switching applies one
 //! and moves its apps' open windows (`backend::profiles`).
 //!
@@ -143,7 +143,7 @@ fn delete(removed: Profile) {
 fn new_profile() {
     ask(
         "New workspace profile",
-        "It starts as a copy of the active profile: change its workspaces under Tiling & Workspaces once you've switched to it.",
+        "It starts as a copy of the active profile: change its workspaces under Windows once you've switched to it.",
         vec![Field::text("Name, like Work")],
         "Add",
         None,
@@ -246,7 +246,7 @@ pub fn build(page: &Page) {
             pill.set_valign(gtk::Align::Center);
             end.append(&pill);
         } else {
-            let go = gtk::Button::with_label("Switch");
+            let go = widgets::text_button("Switch");
             go.set_valign(gtk::Align::Center);
             go.set_tooltip_text(Some("Switch to this profile"));
             let id = p.id.clone();
@@ -270,10 +270,7 @@ pub fn build(page: &Page) {
     let plus = gtk::Image::from_icon_name("list-add-symbolic");
     add.append(&plus);
     add.append(&widgets::label("New profile…", "wp-add-text"));
-    add.set_cursor_from_name(Some("pointer"));
-    let click = gtk::GestureClick::new();
-    click.connect_released(|_, _, _, _| new_profile());
-    add.add_controller(click);
+    widgets::opens(&add, new_profile);
     g.add(&add);
     widgets::keywords("workspace profiles sets work home switch duplicate rename new add delete");
 
@@ -368,7 +365,7 @@ pub fn build(page: &Page) {
     let (r, _) = widgets::nav_row(
         Some("view-grid-symbolic"),
         "Names, screens and layouts",
-        "On Tiling &amp; Workspaces, for the active profile",
+        "On Windows, for the active profile",
         "",
         || window::navigate("workspaces"),
     );
@@ -398,7 +395,7 @@ fn profile_menu(p: &Profile, is_active: bool) -> gtk::MenuButton {
     let col = widgets::vbox(2);
     col.add_css_class("wp-menu");
     let item = |text: &str| {
-        let b = gtk::Button::with_label(text);
+        let b = widgets::text_button(text);
         b.add_css_class("flat");
         if let Some(l) = b.child().and_downcast::<gtk::Label>() {
             l.set_xalign(0.0);
@@ -535,7 +532,7 @@ fn app_chip(app: &str, profile: &Profile, active: bool, spaces: &[(u32, String)]
     let col = widgets::vbox(2);
     col.add_css_class("wp-menu");
     for (n, label) in spaces {
-        let b = gtk::Button::with_label(label);
+        let b = widgets::text_button(label);
         b.add_css_class("flat");
         if let Some(l) = b.child().and_downcast::<gtk::Label>() {
             l.set_xalign(0.0);
@@ -548,7 +545,7 @@ fn app_chip(app: &str, profile: &Profile, active: bool, spaces: &[(u32, String)]
         col.append(&b);
     }
     if placed {
-        let b = gtk::Button::with_label("Take off the board");
+        let b = widgets::text_button("Take off the board");
         b.add_css_class("flat");
         if let Some(l) = b.child().and_downcast::<gtk::Label>() {
             l.set_xalign(0.0);
@@ -605,7 +602,7 @@ fn board(pv: &widgets::Preview, p: &Profile, active: bool) {
     let end = widgets::hbox(6);
     let unsaved = p.id.is_empty();
     if !active {
-        let go = gtk::Button::with_label(&format!("Switch to {}", p.name));
+        let go = widgets::text_button(&format!("Switch to {}", p.name));
         go.add_css_class("suggested-action");
         let id = p.id.clone();
         go.connect_clicked(move |_| switch_to(id.clone()));
@@ -765,7 +762,7 @@ fn copy_workspace(content: &gtk::Box) {
     let targets: Rc<RefCell<Vec<bool>>> = Rc::new(RefCell::new(vec![false; 10]));
     let t2 = targets.clone();
     let chips = widgets::chip_toggles(&label_refs, &[false; 10], move |v| *t2.borrow_mut() = v);
-    let go = gtk::Button::with_label("Copy");
+    let go = widgets::text_button("Copy");
     go.add_css_class("suggested-action");
     go.set_halign(gtk::Align::End);
     let f2 = from.clone();

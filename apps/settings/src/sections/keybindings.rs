@@ -125,7 +125,7 @@ fn gdk_key_name(key: gdk::Key) -> Option<String> {
 
 /// A button that records the next key combination pressed in the window `entry` is in.
 fn recorder(entry: &gtk::Entry) -> gtk::Button {
-    let b = gtk::Button::with_label("Record");
+    let b = widgets::text_button("Record");
     let entry = entry.clone();
     b.connect_clicked(move |btn| {
         let Some(win) = entry.root().and_downcast::<gtk::Window>() else { return };
@@ -523,7 +523,7 @@ fn fill_pop(m: &Rc<Map>) {
         glyph_class = "ks-g-free".to_string();
         title = format!("{} is free", pretty_keys(&keys));
         line = others_line(sel, k, layer, "Nothing uses these keys yet.");
-        let add = gtk::Button::with_label("Give it a shortcut");
+        let add = widgets::text_button("Give it a shortcut");
         let m2 = m.clone();
         add.connect_clicked(move |_| editor(&m2, None, &keys));
         actions.append(&add);
@@ -551,7 +551,7 @@ fn fill_pop(m: &Rc<Map>) {
             };
         }
         if s.mine.is_some() || s.command.is_some() {
-            let change = gtk::Button::with_label("Change");
+            let change = widgets::text_button("Change");
             change.set_tooltip_text(Some(if s.mine.is_some() {
                 "Change the keys, the name or what it runs"
             } else {
@@ -561,7 +561,7 @@ fn fill_pop(m: &Rc<Map>) {
             change.connect_clicked(move |_| editor(&m2, Some(s2.clone()), &s2.keys));
             actions.append(&change);
         }
-        let off = gtk::Button::with_label(if s.mine.is_some() { "Remove" } else { "Turn off" });
+        let off = widgets::text_button(if s.mine.is_some() { "Remove" } else { "Turn off" });
         off.add_css_class("flat");
         let s2 = s.clone();
         off.connect_clicked(move |_| match s2.mine {
@@ -723,7 +723,7 @@ fn editor(m: &Rc<Map>, start: Option<Shortcut>, keys_prefill: &str) {
         }
         g.add(&widgets::stacked_row("Name", "Shown in the keybindings menu.", name.upcast_ref()));
         g.add(&widgets::stacked_row("Runs", "A command or an app.", command.upcast_ref()));
-        let save = gtk::Button::with_label(match &start {
+        let save = widgets::text_button(match &start {
             Some(s) if s.mine.is_some() => "Save",
             Some(_) => "Move",
             None => "Add shortcut",
@@ -921,7 +921,7 @@ pub fn build(page: &Page) {
             true,
         );
         b.add_css_class("ks-clash");
-        let show = gtk::Button::with_label("Show");
+        let show = widgets::text_button("Show");
         show.set_valign(gtk::Align::Center);
         let (sel, slot, keys) = (sel.clone(), slot.clone(), c.keys.clone());
         show.connect_clicked(move |_| {
@@ -967,16 +967,13 @@ pub fn build(page: &Page) {
             };
             let row = widgets::row(&s.what, &desc, Some(caps(&s.keys).upcast_ref()));
             row.add_css_class("ks-row");
-            row.set_cursor_from_name(Some("pointer"));
-            let click = gtk::GestureClick::new();
             let (sel, slot) = (sel.clone(), slot.clone());
-            click.connect_released(move |_, _, _, _| {
+            widgets::opens(&row, move || {
                 pick_shortcut(&sel, i);
                 if let Some(m) = slot.get() {
                     refresh(m);
                 }
             });
-            row.add_controller(click);
             widgets::keywords(&s.keys);
             card.append(&row);
             texts.push(crate::search::normalise(&format!("{} {} {} {gname}", s.what, s.keys, pretty_keys(&s.keys))));
@@ -1013,7 +1010,7 @@ pub fn build(page: &Page) {
                     let g = p.group("");
                     g.note("These keys do nothing now. Turn one back on to get what it did before.");
                     for key in off {
-                        let b = gtk::Button::with_label("Turn back on");
+                        let b = widgets::text_button("Turn back on");
                         b.set_valign(gtk::Align::Center);
                         let (k, w3) = (key.clone(), w2.clone());
                         b.connect_clicked(move |_| {

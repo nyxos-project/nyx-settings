@@ -96,8 +96,8 @@ window.settings-window .settings-option.nav-row:active image.chevron {
 
 window.settings-window .settings-page button.text-button:not(.flat):not(.segment):not(.page-tab),
 window.settings-window .settings-page button.image-text-button:not(.flat):not(.segment),
-window.settings-window .preview-pane button.text-button:not(.flat),
-window.settings-window .preview-pane button.image-text-button:not(.flat),
+window.settings-window .preview-pane button.text-button:not(.flat):not(.segment),
+window.settings-window .preview-pane button.image-text-button:not(.flat):not(.segment),
 window.settings-window .settings-page button.satin,
 window.settings-window .settings-page dropdown > button,
 window.settings-window .settings-page menubutton:not(.flat) > button.text-button {
@@ -115,7 +115,7 @@ window.settings-window .settings-page menubutton:not(.flat) > button.text-button
 
 window.settings-window .settings-page button.text-button:not(.flat):not(.segment):not(.page-tab):hover,
 window.settings-window .settings-page button.image-text-button:not(.flat):not(.segment):hover,
-window.settings-window .preview-pane button.text-button:not(.flat):hover,
+window.settings-window .preview-pane button.text-button:not(.flat):not(.segment):hover,
 window.settings-window .settings-page button.satin:hover,
 window.settings-window .settings-page dropdown > button:hover {
   background-image: linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09));
@@ -124,7 +124,7 @@ window.settings-window .settings-page dropdown > button:hover {
 
 window.settings-window .settings-page button.text-button:not(.flat):not(.segment):not(.page-tab):active,
 window.settings-window .settings-page button.image-text-button:not(.flat):not(.segment):active,
-window.settings-window .preview-pane button.text-button:not(.flat):active,
+window.settings-window .preview-pane button.text-button:not(.flat):not(.segment):active,
 window.settings-window .settings-page button.satin:active {
   background-image: linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12));
   box-shadow: inset 0 2px 5px alpha(@theme_shadow, 0.55);
@@ -151,7 +151,26 @@ window.settings-window .settings-page button.accent:hover {
   border-color: @theme_accent;
 }
 
-/* The one main action: a firmer accent rim and a glow, never a solid fill. */
+/* The one main action: a firmer accent rim and a glow, never a solid fill, wherever it is
+ * (a page, a preview, a dialog) and however its label was made. */
+window.settings-window button.suggested-action {
+  background-color: transparent;
+  background-image: linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07));
+  border: 1.5px solid @theme_accent;
+  color: @theme_text;
+  font-weight: 700;
+  box-shadow: 0 0 0 1px alpha(@theme_accent, 0.28), 0 0 10px alpha(@theme_accent, 0.32), 0 1px 2px alpha(@theme_shadow, 0.4);
+}
+
+window.settings-window button.suggested-action:hover {
+  background-color: transparent;
+  background-image: linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09));
+}
+
+window.settings-window button.suggested-action:disabled {
+  opacity: 0.5;
+}
+
 window.settings-window .settings-page button.suggested-action,
 window.settings-window .settings-page button.text-button.suggested-action:not(.flat):not(.segment):not(.page-tab),
 window.settings-window .preview-pane button.suggested-action,
@@ -197,13 +216,20 @@ window.settings-window .preview-pane button.flat {
 
 window.settings-window .settings-page button.flat:hover,
 window.settings-window .preview-pane button.flat:hover {
-  background: alpha(@theme_text, 0.06);
+  background-color: alpha(@theme_text, 0.06);
   color: @theme_text;
 }
 
 window.settings-window .settings-page button:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px alpha(@theme_accent, 0.28), 0 0 12px alpha(@theme_accent, 0.35);
+}
+
+/* A row or a card that opens something, reached with the keyboard. */
+window.settings-window .opens:focus-visible {
+  outline: 2px solid alpha(@theme_accent, 0.75);
+  outline-offset: -2px;
+  border-radius: var(--nyx-radius-small);
 }
 
 /* "Back" at the top of a page opened from inside another. */

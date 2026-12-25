@@ -73,10 +73,20 @@ fn repository(program: &str) -> &str {
     }
 }
 
+/// What an app is called, from its program: "nyx-control-center" is "Nyx Control Center".
+fn app_name(program: &str) -> String {
+    let words = repository(program).split('-').map(|w| {
+        let mut c = w.chars();
+        c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+    });
+    words.collect::<Vec<_>>().join(" ").replace(" Ai ", " AI ")
+}
+
 /// The page of an app that isn't installed: what it is, and installing it.
-pub fn offer(page: &Page, program: &'static str, title: &str) {
+pub fn offer(page: &Page, program: &'static str) {
+    let title = app_name(program);
     let g = page.group("");
-    let add = gtk::Button::with_label("Install");
+    let add = widgets::text_button("Install");
     add.add_css_class("suggested-action");
     add.set_tooltip_text(Some("Builds it from source in a terminal, which takes a few minutes the first time"));
     add.connect_clicked(move |_| {
@@ -86,7 +96,7 @@ pub fn offer(page: &Page, program: &'static str, title: &str) {
     let r = widgets::icon_row(
         "folder-download-symbolic",
         &format!("{title} isn't installed"),
-        &format!("Its settings appear here once {} is.", repository(program)),
+        &format!("Its settings appear here once {title} is."),
         Some(add.upcast_ref()),
     );
     widgets::keywords("install add download nyx");
@@ -115,7 +125,7 @@ fn apps_page(page: &Page) {
         let g = page.group("More to install");
         g.note("Installing builds the app from source, which takes a few minutes the first time.");
         for &&(id, name, _, desc) in &more {
-            let add = gtk::Button::with_label("Install");
+            let add = widgets::text_button("Install");
             add.connect_clicked(move |_| in_terminal(&format!("install {id}")));
             let r = widgets::row(name, desc, Some(add.upcast_ref()));
             r.prepend(&app_icon(name));
@@ -531,7 +541,7 @@ pub fn build(page: &Page) {
     let col = widgets::vbox(2);
     col.append(&wrapping(widgets::label("Your own theme for one app", "nx-card-title")));
     let link = widgets::hbox(4);
-    link.append(&wrapping(widgets::label("Appearance › App themes", "nx-card-link")));
+    link.append(&wrapping(widgets::label("Theme › App themes", "nx-card-link")));
     link.append(&gtk::Image::from_icon_name("go-next-symbolic"));
     col.append(&link);
     own.set_child(Some(&col));
@@ -700,11 +710,23 @@ pub fn build(page: &Page) {
     let (r, _) = widgets::nav_row(
         Some("preferences-color-symbolic"),
         "Apps with their own theme",
-        "Set on Appearance › App themes",
+        "Set on Theme › App themes",
         &value,
         || window::navigate("look"),
     );
     g.add(&r);
 
     refresh();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_is_offered_by_its_name() {
+        assert_eq!(app_name("nyx-control-center"), "Nyx Control Center");
+        assert_eq!(app_name("nyx-ai-core"), "Nyx AI Core");
+        assert_eq!(app_name("nyx-authctl"), "Nyx Biometrics");
+    }
 }

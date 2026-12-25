@@ -89,7 +89,7 @@ impl Pending {
         let back = gtk::Button::new();
         back.add_css_class("flat");
         back.set_visible(false);
-        let done = gtk::Button::with_label("Done");
+        let done = widgets::text_button("Done");
         done.set_visible(false);
         for b in [&back, &done] {
             b.set_valign(gtk::Align::Center);

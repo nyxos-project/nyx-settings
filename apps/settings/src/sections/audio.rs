@@ -489,6 +489,8 @@ pub fn build(page: &Page) {
         let r = widgets::row(&dev.description, how, Some(mark.upcast_ref()));
         let glyph = crate::kit::glyph(icon);
         glyph.add_css_class("device-glyph");
+        // Its picture fills it; it doesn't fill the row.
+        glyph.set_hexpand(false);
         r.prepend(&glyph);
         r.prepend(&radio);
         r.add_css_class("device-card");
@@ -496,13 +498,10 @@ pub fn build(page: &Page) {
         if in_use {
             r.add_css_class("on");
         }
-        r.set_cursor_from_name(Some("pointer"));
         widgets::keywords("output device speakers headphones");
-        // The whole row picks it.
-        let click = gtk::GestureClick::new();
+        // The whole row picks it, by click or key: its radio isn't shown.
         let rb = radio.clone();
-        click.connect_released(move |_, _, _, _| rb.set_active(true));
-        r.add_controller(click);
+        widgets::opens(&r, move || rb.set_active(true));
         let (eq2, name) = (eq.clone(), dev.name.clone());
         radio.connect_toggled(move |b| {
             if !b.is_active() {
@@ -559,6 +558,7 @@ pub fn build(page: &Page) {
         b.set_icon_name(if b.is_active() { "audio-volume-muted-symbolic" } else { "audio-volume-high-symbolic" });
     });
     mute.set_valign(gtk::Align::Center);
+    mute.set_hexpand(false);
     // A row of its own: the mute button, then the slider across the card.
     let vol_row = widgets::row("Volume", "", Some(slider_box.upcast_ref()));
     vol_row.add_css_class("snd-volume");
@@ -671,7 +671,7 @@ fn equalizer(pv: &widgets::Preview, eq: &Rc<RefCell<Eq>>, running: bool, routed:
     // Why it isn't shaping the sound, when it isn't.
     if eq.borrow().enabled && !running {
         let b = widgets::banner("<b>The equalizer isn't running.</b> Turn it on to use the preamp and the bands.", false);
-        let start = gtk::Button::with_label("Turn on");
+        let start = widgets::text_button("Turn on");
         start.add_css_class("suggested-action");
         start.set_valign(gtk::Align::Center);
         let eq2 = eq.clone();
@@ -694,7 +694,7 @@ fn equalizer(pv: &widgets::Preview, eq: &Rc<RefCell<Eq>>, running: bool, routed:
     } else if running && !routed {
         let b =
             widgets::banner("<b>Sound isn't going through the equalizer.</b> Another output was chosen as the default.", false);
-        let use_it = gtk::Button::with_label("Use the equalizer");
+        let use_it = widgets::text_button("Use the equalizer");
         use_it.set_valign(gtk::Align::Center);
         let eq2 = eq.clone();
         use_it.connect_clicked(move |_| {
@@ -920,7 +920,7 @@ fn equalizer(pv: &widgets::Preview, eq: &Rc<RefCell<Eq>>, running: bool, routed:
             let bx = widgets::hbox(6);
             let entry = gtk::Entry::new();
             entry.set_placeholder_text(Some("Preset name"));
-            let ok = gtk::Button::with_label("Save");
+            let ok = widgets::text_button("Save");
             ok.add_css_class("suggested-action");
             bx.append(&entry);
             bx.append(&ok);
@@ -1011,7 +1011,7 @@ fn equalizer(pv: &widgets::Preview, eq: &Rc<RefCell<Eq>>, running: bool, routed:
 
 fn troubleshooting(page: &Page) {
     let g = page.group("If sound stops");
-    let restart = gtk::Button::with_label("Restart sound");
+    let restart = widgets::text_button("Restart sound");
     restart.connect_clicked(|b| {
         b.set_sensitive(false);
         let b = b.clone();
@@ -1164,7 +1164,7 @@ fn remembered(page: &Page, sinks: &[audio::Device], sources: &[audio::Device]) {
         for (node, dev, profile) in list {
             let body = widgets::vbox(8);
             body.append(&prefer_row(&node, kind, &dev.name));
-            let forget = gtk::Button::with_label("Forget this device");
+            let forget = widgets::text_button("Forget this device");
             forget.set_halign(gtk::Align::Start);
             let n = node.clone();
             forget.connect_clicked(move |_| {

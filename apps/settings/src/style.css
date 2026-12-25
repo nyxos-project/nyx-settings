@@ -219,8 +219,10 @@ window.settings-window .settings-navigation button.nav-item.nav-category > box {
   letter-spacing: 0.07em;
 }
 
+/* As tall with the config button as without it, so the tabs stay put from page to page. */
 .page-head-line {
   margin: 4px 0 6px;
+  min-height: 32px;
 }
 
 .page-head-title {
@@ -509,6 +511,30 @@ window.settings-window button.show-all {
   margin: 0 0 8px;
 }
 
+/* Over a split page, which reaches the window's edges, a banner keeps the columns' margins. */
+.settings-page.split-body > .over-split {
+  margin: 12px 14px 0;
+}
+
+.settings-page.split-body > .banner {
+  margin: 16px 20px 0;
+}
+
+.narrow .settings-page.split-body > .banner,
+.settings-page.narrow.split-body > .banner {
+  margin: 12px 14px 0;
+}
+
+/* A warning reads in the text's colour; its icon and its fill say what it is. */
+.banner.warning,
+.banner.warning label {
+  color: @theme_text;
+}
+
+.banner.warning > image {
+  color: @warning_text;
+}
+
 .toast > label {
   margin: 4px 0;
 }
@@ -592,7 +618,7 @@ window.settings-window .fader.preamp .fader-scale > trough > highlight {
 }
 
 .headroom-ok { color: @theme_success; }
-.headroom-warn { color: @theme_warning; }
+.headroom-warn { color: @warning_text; }
 .headroom-hot { color: @theme_danger; }
 
 /* ---------- Themes and swatches ---------- */

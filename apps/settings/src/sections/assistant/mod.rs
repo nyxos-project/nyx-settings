@@ -71,15 +71,18 @@ pub fn slider(
 
 /// "5.3 GB", "640 MB".
 pub fn size(bytes: u64) -> String {
-    let gb = bytes as f64 / 1e9;
-    if gb >= 1.0 { format!("{gb:.1} GB") } else { format!("{:.0} MB", bytes as f64 / 1e6) }
+    crate::backend::sysinfo::bytes_text(bytes)
 }
 
 /// "14:03:22" today, else "Oct 12 14:03".
 pub fn when(ms: u64) -> String {
     let Some(t) = glib::DateTime::from_unix_local((ms / 1000) as i64).ok() else { return String::new() };
     let today = glib::DateTime::now_local().ok().map(|n| n.ymd()) == Some(t.ymd());
-    t.format(if today { "%H:%M:%S" } else { "%b %e %H:%M" }).map(|s| s.to_string()).unwrap_or_default()
+    if today {
+        t.format(crate::units::clock_seconds_format()).map(|s| s.to_string()).unwrap_or_default()
+    } else {
+        crate::units::clock(&t, "%b %-d {}")
+    }
 }
 
 /// A dim one-line label.

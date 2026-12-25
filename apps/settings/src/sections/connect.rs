@@ -319,14 +319,10 @@ fn devices(page: &Page, ui: &Rc<Ui>) {
                 widgets::keywords("phone tablet device paired remembered");
                 let (ui2, id) = (ui.clone(), d.id.clone());
                 r.add_css_class("cn-click");
-                r.set_cursor_from_name(Some("pointer"));
-                r.set_focusable(true);
-                let click = gtk::GestureClick::new();
-                click.connect_released(move |_, _, _, _| {
+                widgets::opens(&r, move || {
                     PICKED.with(|p| *p.borrow_mut() = Some(id.clone()));
                     show_picked(&ui2);
                 });
-                r.add_controller(click);
                 ui.rows.borrow_mut().push((d.id.clone(), r.clone()));
                 g.add(&r);
             }
@@ -348,23 +344,20 @@ fn devices(page: &Page, ui: &Rc<Ui>) {
     let pair = widgets::icon_row("list-add-symbolic", "Pair a new device…", "Open Flux on the phone, on the same network.", None);
     pair.add_css_class("cn-add-row");
     pair.add_css_class("cn-click");
-    pair.set_cursor_from_name(Some("pointer"));
     widgets::keywords("pair a new device look for devices discover");
     let desc = pair.first_child().and_then(|t| t.next_sibling()).and_then(|t| t.last_child()).and_downcast::<gtk::Label>();
-    let click = gtk::GestureClick::new();
-    click.connect_released(move |_, _, _, _| {
+    widgets::opens(&pair, move || {
         if let Some(d) = &desc {
             d.set_text("Looking… it shows up above; then compare the key on both screens.");
         }
         act(|c| c.discover(), |_| {});
     });
-    pair.add_controller(click);
     g.add(&pair);
 }
 
 fn discovered(d: &Device, name: &str) -> gtk::Box {
     let id = d.id.clone();
-    let pair = gtk::Button::with_label("Pair");
+    let pair = widgets::text_button("Pair");
     pair.connect_clicked(move |b| {
         b.set_sensitive(false);
         b.set_label("Asking…");
@@ -391,7 +384,7 @@ fn pairing(d: &Device, name: &str, step: PairStep) -> gtk::Box {
     let (id, raw) = (d.id.clone(), d.pair_key.clone());
     let desc = match step {
         PairStep::Requested => {
-            let cancel = gtk::Button::with_label("Cancel");
+            let cancel = widgets::text_button("Cancel");
             cancel.connect_clicked(move |b| {
                 b.set_sensitive(false);
                 let id = id.clone();
@@ -401,7 +394,7 @@ fn pairing(d: &Device, name: &str, step: PairStep) -> gtk::Box {
             format!("Accept on the device if it shows <b>{key}</b>.")
         }
         PairStep::Confirm | PairStep::Incoming => {
-            let accept = gtk::Button::with_label(if step == PairStep::Confirm { "Confirm" } else { "Accept" });
+            let accept = widgets::text_button(if step == PairStep::Confirm { "Confirm" } else { "Accept" });
             accept.add_css_class("suggested-action");
             let (id2, raw2) = (id.clone(), raw.clone());
             accept.connect_clicked(move |b| {
@@ -416,7 +409,7 @@ fn pairing(d: &Device, name: &str, step: PairStep) -> gtk::Box {
                     },
                 );
             });
-            let reject = gtk::Button::with_label("Reject");
+            let reject = widgets::text_button("Reject");
             reject.connect_clicked(move |b| {
                 b.set_sensitive(false);
                 let (id, raw) = (id.clone(), raw.clone());
@@ -592,7 +585,7 @@ fn phone(s: &Snapshot, d: &Device) -> gtk::Box {
     ph.set_halign(gtk::Align::Center);
     let status = widgets::hbox(4);
     status.add_css_class("cn-phone-status");
-    let time = glib::DateTime::now_local().ok().and_then(|t| t.format("%H:%M").ok()).map(|t| t.to_string()).unwrap_or_default();
+    let time = crate::units::clock_now("{}");
     let clock = widgets::label(&time, "cn-phone-clock");
     clock.set_hexpand(true);
     clock.set_xalign(0.0);

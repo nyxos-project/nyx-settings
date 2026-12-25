@@ -152,7 +152,7 @@ pub fn camera_preview(title: &str, desc: &str, device: &str, autostart: bool) ->
         text.append(&d);
     }
     head.append(&text);
-    let button = gtk::Button::with_label("Start preview");
+    let button = crate::widgets::text_button("Start preview");
     button.set_valign(gtk::Align::Center);
     head.append(&button);
     outer.append(&head);

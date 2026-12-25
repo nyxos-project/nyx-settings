@@ -34,12 +34,42 @@ pub fn fahrenheit_to_celsius(f: f64) -> i64 {
     ((f - 32.0) * 5.0 / 9.0).round() as i64
 }
 
+/// Hours and minutes for `DateTime::format`, on the bar's 12- or 24-hour clock.
+pub fn clock_format() -> &'static str {
+    clock_pattern(crate::sections::barlayout::clock_twelve(), false)
+}
+
+/// [`clock_format`] with the seconds.
+pub fn clock_seconds_format() -> &'static str {
+    clock_pattern(crate::sections::barlayout::clock_twelve(), true)
+}
+
+fn clock_pattern(twelve: bool, seconds: bool) -> &'static str {
+    match (twelve, seconds) {
+        (true, true) => "%-I:%M:%S %p",
+        (true, false) => "%-I:%M %p",
+        (false, true) => "%H:%M:%S",
+        (false, false) => "%H:%M",
+    }
+}
+
+/// `at` as `around` writes it, with the clock in place of its `{}` ("%a {}": "Fri 2:20 PM").
+pub fn clock(at: &gtk::glib::DateTime, around: &str) -> String {
+    at.format(&around.replace("{}", clock_format())).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+/// The time now, written as [`clock`] does.
+pub fn clock_now(around: &str) -> String {
+    gtk::glib::DateTime::now_local().map(|d| clock(&d, around)).unwrap_or_default()
+}
+
 /// "just now", "5 min ago", "2 h ago", "3 days ago".
 pub fn ago(secs: i64) -> String {
     match secs.max(0) {
         0..=59 => "just now".into(),
         s @ 60..=3599 => format!("{} min ago", s / 60),
         s @ 3600..=86_399 => format!("{} h ago", s / 3600),
+        s @ 86_400..=172_799 => format!("{} day ago", s / 86_400),
         s => format!("{} days ago", s / 86_400),
     }
 }
@@ -53,7 +83,18 @@ mod tests {
         assert_eq!(ago(5), "just now");
         assert_eq!(ago(150), "2 min ago");
         assert_eq!(ago(7200), "2 h ago");
+        assert_eq!(ago(86_400), "1 day ago");
         assert_eq!(ago(3 * 86_400), "3 days ago");
+    }
+
+    #[test]
+    fn the_clock_has_the_hours_you_chose() {
+        let at = gtk::glib::DateTime::from_local(2026, 12, 24, 20, 5, 9.0).unwrap();
+        let text = |twelve, seconds| at.format(clock_pattern(twelve, seconds)).unwrap().to_string();
+        assert_eq!(text(true, false), "8:05 PM");
+        assert_eq!(text(false, false), "20:05");
+        assert_eq!(text(true, true), "8:05:09 PM");
+        assert_eq!(text(false, true), "20:05:09");
     }
 
     #[test]

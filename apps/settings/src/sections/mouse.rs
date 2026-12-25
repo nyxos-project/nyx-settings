@@ -525,7 +525,16 @@ fn is_trackpad_buttons(name: &str, pointers: &[String]) -> bool {
 }
 
 /// A mouse's name, a little tidier: "logitech-mx-master-3" becomes "Logitech mx master 3".
+/// What's built into a laptop calls itself by its maker's codes, so it gets a plain name.
 fn short_device(name: &str) -> String {
+    // "asup1207:00-093a:3012-mouse": the trackpad, as the kernel numbers it.
+    let coded = |part: &str| part.contains(':') && part.chars().any(|c| c.is_ascii_digit());
+    if name.split('-').next().is_some_and(coded) {
+        return if name.ends_with("-mouse") { "Trackpad buttons" } else { "Trackpad" }.into();
+    }
+    if name.starts_with("ite-tech") {
+        return "Built-in keyboard's pointer".into();
+    }
     let t = name.replace(['-', '_'], " ");
     let mut c = t.chars();
     match c.next() {
@@ -613,4 +622,17 @@ fn open_device(name: &str, remembered: Option<()>, redraw: Rc<dyn Fn()>) {
 fn set(name: &str, key: &str, value: serde_json::Value) {
     store::set_device(name, key, value);
     devices::remember_mouse(name);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mouse_reads_as_a_name() {
+        assert_eq!(short_device("logitech-mx-master-3"), "Logitech mx master 3");
+        assert_eq!(short_device("asup1207:00-093a:3012-mouse"), "Trackpad buttons");
+        assert_eq!(short_device("asup1207:00-093a:3012-touchpad"), "Trackpad");
+        assert_eq!(short_device("ite-tech.-inc.-ite-device(8910)-1"), "Built-in keyboard's pointer");
+    }
 }

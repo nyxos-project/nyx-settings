@@ -112,6 +112,10 @@ const MAX_SPLIT_WIDTH: i32 = 1400;
 /// the width beside the preview (the mockup's `.85fr` to `1.35fr`).
 const SPLIT_CONTROLS_WIDTH: i32 = 300;
 const SPLIT_CONTROLS_SHARE: f64 = 0.85 / 2.2;
+/// Around what a preview shows: its card and its stage.
+const PREVIEW_PADDING: i32 = 96;
+/// Around the two columns, and what the preview's own column adds.
+const SPLIT_PADDING: i32 = 44;
 /// Between the controls and the preview.
 const SPLIT_GAP: i32 = 18;
 
@@ -221,6 +225,8 @@ impl Page {
     }
 
     fn make_group(&self, title: &str, card: bool) -> Group {
+        // A group named like the sub-page it's on would say it twice.
+        let title = if SUBPAGE.with(|s| s.borrow().eq_ignore_ascii_case(title)) { "" } else { title };
         let wrapper = gtk::Box::new(gtk::Orientation::Vertical, 0);
         wrapper.add_css_class("settings-group");
         let head = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -453,6 +459,14 @@ impl Preview {
         area
     }
 
+    /// In a narrow window, put this preview under the controls (a page whose first row is
+    /// the switch for all of it).
+    pub fn after_controls(&self) {
+        if let Some(split) = std::iter::successors(self.pane.parent(), |w| w.parent()).find(|w| w.has_css_class("split-page")) {
+            split.add_css_class("controls-first");
+        }
+    }
+
     /// A line at the foot of the preview: an icon and a short note. Call it last.
     pub fn foot(&self, icon: &str, text: &str) -> gtk::Label {
         let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -461,7 +475,7 @@ impl Preview {
         let foot = hbox(8);
         foot.add_css_class("preview-foot");
         let i = gtk::Image::from_icon_name(icon);
-        i.set_valign(gtk::Align::Start);
+        i.set_valign(gtk::Align::Center);
         foot.append(&i);
         let l = label(text, "preview-foot-text");
         l.set_wrap(true);
@@ -663,9 +677,15 @@ fn narrow_split_in(body: &gtk::Widget, narrow: bool, depth: u32) {
             if let Some(page) = &page {
                 page.set_vscrollbar_policy(if narrow { gtk::PolicyType::External } else { gtk::PolicyType::Never });
             }
+            place_back(split, narrow);
             if narrow {
                 split.add_css_class("stacked");
-                split.reorder_child_after(right, None::<&gtk::Widget>);
+                // A page's main switch comes before its picture where the page says so.
+                if split.has_css_class("controls-first") {
+                    split.reorder_child_after(right, Some(left));
+                } else {
+                    split.reorder_child_after(right, None::<&gtk::Widget>);
+                }
                 column.set_width_request(-1);
                 column.set_max(i32::MAX);
                 for s in [left, right] {
@@ -684,6 +704,62 @@ fn narrow_split_in(body: &gtk::Widget, narrow: bool, depth: u32) {
             }
         }
         c = child.next_sibling();
+    }
+}
+
+/// The width a split page needs with its preview beside the controls, padding included;
+/// `None` for a page that isn't split. The preview itself says it can shrink to nothing.
+pub fn split_width(page: &gtk::ScrolledWindow) -> Option<i32> {
+    fn find(w: &gtk::Widget, class: &str, depth: u32) -> Option<gtk::Widget> {
+        if w.has_css_class(class) {
+            return Some(w.clone());
+        }
+        let mut c = w.first_child().filter(|_| depth > 0);
+        while let Some(child) = c {
+            if let Some(found) = child.is_visible().then(|| find(&child, class, depth - 1)).flatten() {
+                return Some(found);
+            }
+            c = child.next_sibling();
+        }
+        None
+    }
+    let split = find(page.upcast_ref(), "split-page", 6)?;
+    let least = |w: &gtk::Widget| w.measure(gtk::Orientation::Horizontal, -1).0;
+    let controls = find(&split, "split-column", 4).map_or(0, |c| least(&c)).max(SPLIT_CONTROLS_WIDTH);
+    let pane = find(&split, "preview-pane", 8)?;
+    // What's in it may be allowed to shrink (`shrinks`), and be cut off: ask it itself.
+    let inner = find(&pane, "shrinks", 8).map_or(0, |c| least(&c) + PREVIEW_PADDING);
+    let preview = least(&pane).max(inner);
+    Some(controls + SPLIT_GAP + preview + SPLIT_PADDING)
+}
+
+/// Keep Back at the very top: over the preview while it's stacked above the controls, and
+/// at the head of the controls beside it.
+fn place_back(split: &gtk::Box, narrow: bool) {
+    let Some(page) = split.parent().and_downcast::<gtk::Box>() else { return };
+    let controls = split
+        .first_child()
+        .into_iter()
+        .chain(split.last_child())
+        .find(|c| c.has_css_class("split-column-scroll"))
+        .and_then(|c| scrolled_child(c.downcast_ref::<gtk::ScrolledWindow>()?))
+        .and_then(|c| c.first_child())
+        .and_downcast::<gtk::Box>();
+    let Some(controls) = controls else { return };
+    let back = |b: &gtk::Box| {
+        std::iter::successors(b.first_child(), |w| w.next_sibling())
+            .find(|w| w.has_css_class("back-button") && !w.has_css_class("view-back"))
+    };
+    if narrow {
+        if let Some(b) = back(&controls) {
+            controls.remove(&b);
+            b.add_css_class("over-split");
+            page.insert_child_after(&b, split.prev_sibling().as_ref());
+        }
+    } else if let Some(b) = back(&page).filter(|b| b.has_css_class("over-split")) {
+        page.remove(&b);
+        b.remove_css_class("over-split");
+        controls.prepend(&b);
     }
 }
 
@@ -732,7 +808,41 @@ pub fn glyph_for(label: &str) -> &'static str {
         "Add" => "plus",
         "Set up" | "Setup" | "Run" => "setup",
         "Set" | "Check" | "Review" => "check",
-        "Browse" | "Print" | "Show" | "Preview" | "Identify" => "browse",
+        "Browse" => "browse",
+        "Show" | "Show rules" | "Preview" | "Identify" | "Details" | "View all" | "View All" | "Full log" => "show",
+        "Print" | "Print a test page" => "external",
+        "Done" | "Apply" | "Keep" | "Confirm" | "Accept" | "Approve" | "Allow" | "Allow access" | "Use" | "Use these"
+        | "Make default" | "Up to date" => "check",
+        "Cancel" | "Close" | "Discard" | "Reject" | "Deny" | "Clear" | "Clear history" | "Dismiss all" | "Turn off"
+        | "Turn those off" | "Stop managing" | "Stop mounting it" | "Take off the board" | "Disable" | "Revoke" => "remove",
+        "Start" | "Start it" | "Start preview" | "Continue" | "Turn on" | "Turn back on" | "Turn it on" | "Enable" | "Test"
+        | "Run test" | "Use the equalizer" => "play",
+        "Stop" => "stop",
+        "Search" | "Look for devices" | "Find more" => "search",
+        "Copy" | "Copy details" | "Copy to GPU fan" | "Copy to CPU fan" => "copy",
+        "Create snapshot" | "Snapshot" => "camera",
+        "Charge to 100%" => "charge",
+        "Passphrase" | "Password" => "key",
+        "Remind me" => "clock",
+        "What's new" | "Release notes" | "About" | "Drive health" => "info",
+        "Log out" => "logout",
+        "Press keys" | "Record" | "Give it a shortcut" => "keyboard",
+        "Suspend" | "Hibernate" => "sleep",
+        "Try again"
+        | "Retry"
+        | "Try verification again"
+        | "Re-enroll"
+        | "Re-enrol"
+        | "Sync now"
+        | "Look again"
+        | "Recover"
+        | "Toggle"
+        | "Switch" => "refresh",
+        "Network" | "Disks" | "Updates" | "Open About" => "go",
+        "Mount" | "Load" | "Mount at startup" => "install",
+        "Make a partition table" | "New partition table" => "setup",
+        "New partition" | "+ Divider" => "plus",
+        "Use the Nyx mark" | "Restore defaults" => "reset",
         "Pair" => "pair",
         "Link" | "Sign in" => "link",
         "Connect" => "connect",
@@ -745,7 +855,8 @@ pub fn glyph_for(label: &str) -> &'static str {
         "Save" => "save",
         "Reset" => "reset",
         "Delete" => "delete",
-        "Remove" | "Forget" | "Unpin" | "Stop" | "Sign out" => "remove",
+        "Remove" | "Forget" | "Unpin" | "Unpair" => "remove",
+        "Sign out" => "logout",
         "Disconnect" => "disconnect",
         "Eject" | "Unmount" | "Unload" => "eject",
         "Lock" => "lock",
@@ -789,64 +900,61 @@ pub fn glyph_for(label: &str) -> &'static str {
         "save"
     } else if has(&["reset", "change", "refresh", "restart", "undo", "restore", "go back"]) {
         "reset"
+    } else if has(&["pause"]) {
+        "clock"
+    } else if has(&["night light"]) {
+        "go"
     } else if has(&["lock"]) {
         "lock"
     } else if has(&["sleep", "power", "shut", "lid"]) {
         "power"
-    } else if has(&["check", "review", "show", "preview", "identify", "run", "print", "test", "verify"]) {
+    } else if has(&["show", "preview", "identify", "details"]) {
+        "show"
+    } else if has(&["check", "review", "run", "print", "test", "verify"]) {
         "check"
-    } else if has(&["copy", "export", "share"]) {
+    } else if has(&["copy"]) {
+        "copy"
+    } else if has(&["export", "share"]) {
         "external"
+    } else if has(&["play", "start", "turn on"]) {
+        "play"
     } else {
-        "dot"
+        // Nothing fitting: the label alone, not a stand-in that says nothing.
+        ""
     }
 }
 
-/// Give every text button under `root` its glyph (a `glyph-<name>` class style/glyphs.css
-/// draws before the label). Flat buttons stay bare, as in the mockup.
-pub fn add_glyphs(root: &gtk::Widget) {
-    fn walk(w: &gtk::Widget) {
-        // A toggle (a chip, a segment) is a choice, not an action: no glyph.
-        if w.is::<gtk::ToggleButton>() {
-            return;
-        }
-        if let Some(b) = w.downcast_ref::<gtk::Button>()
-            && b.has_css_class("text-button")
-            && !["flat", "chip", "segment", "page-tab", "choice-card"].iter().any(|c| b.has_css_class(c))
-        {
-            let label = b.label().map(|l| l.to_string()).unwrap_or_default();
-            let want = format!("glyph-{}", glyph_for(&label));
-            if !label.trim().is_empty() && !b.has_css_class(&want) {
-                for c in b.css_classes() {
-                    if c.starts_with("glyph-") {
-                        b.remove_css_class(&c);
-                    }
-                }
-                b.add_css_class("glyph");
-                b.add_css_class(&want);
-            }
-            return;
-        }
-        let mut c = w.first_child();
-        while let Some(child) = c {
-            walk(&child);
-            c = child.next_sibling();
-        }
-    }
-    walk(root);
+/// A button with a label and the glyph that goes with it (style/glyphs.css draws it from
+/// the `glyph-<name>` class). The glyph follows the label as it changes, and goes when the
+/// button becomes a chip or a segment, which are choices and not actions.
+pub fn text_button(label: &str) -> gtk::Button {
+    let b = gtk::Button::with_label(label);
+    set_glyph(&b);
+    b.connect_label_notify(set_glyph);
+    b.connect_css_classes_notify(set_glyph);
+    b
 }
 
-/// [`add_glyphs`] now and a few times after, for buttons that rows fill in once their
-/// answers come.
-pub fn glyphs_soon(root: &impl IsA<gtk::Widget>) {
-    let weak = root.as_ref().downgrade();
-    for ms in [0u64, 400, 1500, 4000] {
-        let weak = weak.clone();
-        glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
-            if let Some(w) = weak.upgrade() {
-                add_glyphs(&w);
-            }
-        });
+fn set_glyph(b: &gtk::Button) {
+    let plain = ["chip", "segment", "page-tab", "choice-card"].iter().any(|c| b.has_css_class(c));
+    let name = b.label().filter(|_| !plain).map(|l| glyph_for(&l)).unwrap_or_default();
+    // This runs again whenever the classes change, so it only touches what differs.
+    let wanted = format!("glyph-{name}");
+    let stale: Vec<String> =
+        b.css_classes().iter().filter(|c| c.starts_with("glyph-") && **c != *wanted).map(|c| c.to_string()).collect();
+    for c in stale {
+        b.remove_css_class(&c);
+    }
+    if name.is_empty() {
+        if b.has_css_class("glyph") {
+            b.remove_css_class("glyph");
+        }
+        return;
+    }
+    for c in ["glyph", wanted.as_str()] {
+        if !b.has_css_class(c) {
+            b.add_css_class(c);
+        }
     }
 }
 
@@ -915,23 +1023,55 @@ pub fn nav_row(icon: Option<&str>, title: &str, desc: &str, value: &str, on_open
         None => row(title, desc, Some(end.upcast_ref())),
     };
     r.add_css_class("nav-row");
-    r.set_cursor_from_name(Some("pointer"));
-    r.set_focusable(true);
+    opens(&r, on_open);
+    (r, v)
+}
+
+/// nyx-ui's banner, its icon level with the words.
+pub fn banner(text: &str, warning: bool) -> gtk::Box {
+    let b = nyx_ui::widgets::banner(text, warning);
+    if let Some(icon) = b.first_child() {
+        icon.set_valign(gtk::Align::Center);
+    }
+    b
+}
+
+/// Make a whole row (or card) do something: a click anywhere on it, or Enter or Space once
+/// Tab has reached it. Buttons and switches inside it keep their own clicks and keys.
+pub fn opens(row: &impl IsA<gtk::Widget>, f: impl Fn() + 'static) {
+    row.add_css_class("opens");
+    row.set_cursor_from_name(Some("pointer"));
+    row.set_focusable(true);
+    let f = Rc::new(f);
     let click = gtk::GestureClick::new();
-    let open = Rc::new(on_open);
-    let o = open.clone();
-    click.connect_released(move |_, _, _, _| o());
-    r.add_controller(click);
+    let on_click = f.clone();
+    click.connect_released(move |g, _, x, y| {
+        let inner = g.widget().and_then(|w| w.pick(x, y, gtk::PickFlags::DEFAULT));
+        let own = |w: gtk::Widget| {
+            std::iter::successors(Some(w), |w| w.parent())
+                .take_while(|w| !w.has_css_class("opens"))
+                .any(|w| w.is::<gtk::Button>() || w.is::<gtk::DropDown>() || w.is::<gtk::Switch>() || w.is::<gtk::MenuButton>())
+        };
+        if !inner.is_some_and(own) {
+            on_click();
+        }
+    });
+    row.add_controller(click);
     let keys = gtk::EventControllerKey::new();
-    keys.connect_key_pressed(move |_, key, _, _| {
-        if matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter | gtk::gdk::Key::space) {
-            open();
+    keys.connect_key_pressed(move |c, key, _, _| {
+        let here = c.widget().is_some_and(|w| w.is_focus());
+        if here && matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter | gtk::gdk::Key::space) {
+            f();
             return glib::Propagation::Stop;
         }
         glib::Propagation::Proceed
     });
-    r.add_controller(keys);
-    (r, v)
+    row.add_controller(keys);
+}
+
+thread_local! {
+    /// The title of the sub-page being built.
+    static SUBPAGE: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 /// A page one level down, over the window: `title` at its top with a way back, and
@@ -954,13 +1094,14 @@ pub fn subpage(title: &str, width: i32, build: impl FnOnce(&Page)) -> gtk::Windo
         .build();
     card.append(&scroll);
     let page = Page::new(scroll.clone(), body.clone());
+    let around = SUBPAGE.with(|s| s.replace(title.to_string()));
     build(&page);
-    glyphs_soon(&card);
+    SUBPAGE.with(|s| s.replace(around));
     // A split sub-page's columns scroll on their own, so give them the room.
     if body.has_css_class("split-body") {
         scroll.set_size_request(-1, tallest);
     }
-    let done = gtk::Button::with_label("Done");
+    let done = text_button("Done");
     done.set_halign(gtk::Align::End);
     let d = dialog.clone();
     done.connect_clicked(move |_| d.close());
@@ -1006,9 +1147,9 @@ pub fn changes_bar() -> ChangesBar {
     text.append(&label);
     text.append(&detail);
     root.append(&text);
-    let discard = gtk::Button::with_label("Discard");
+    let discard = text_button("Discard");
     discard.add_css_class("flat");
-    let apply = gtk::Button::with_label("Apply");
+    let apply = text_button("Apply");
     apply.add_css_class("suggested-action");
     for b in [&discard, &apply] {
         b.set_valign(gtk::Align::Center);
@@ -1388,7 +1529,7 @@ pub fn entry_row(
 }
 
 pub fn button_row(title: &str, desc: &str, label: &str, on_click: impl Fn(&gtk::Button) + 'static) -> (gtk::Box, gtk::Button) {
-    let b = gtk::Button::with_label(label);
+    let b = text_button(label);
     b.connect_clicked(on_click);
     let r = row(title, desc, Some(b.upcast_ref()));
     (r, b)
@@ -1408,7 +1549,7 @@ pub fn info_row(title: &str, value: &str) -> (gtk::Box, gtk::Label) {
 }
 
 pub fn command_button(label: &str, args: &'static [&'static str]) -> gtk::Button {
-    let b = gtk::Button::with_label(label);
+    let b = text_button(label);
     b.connect_clicked(move |_| cmd::spawn(args));
     b
 }
@@ -1416,7 +1557,7 @@ pub fn command_button(label: &str, args: &'static [&'static str]) -> gtk::Button
 /// A button that needs a second click within a few seconds, for things that
 /// can't be undone (restart, shut down, removing something).
 pub fn confirm_button(label: &str, confirm: &str, on_confirm: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
-    let b = gtk::Button::with_label(label);
+    let b = text_button(label);
     let (label, confirm) = (label.to_string(), confirm.to_string());
     b.connect_clicked(move |b| {
         if !b.has_css_class("armed") {
@@ -1711,6 +1852,7 @@ pub fn colour_picker(current: &str, theme: Option<(&str, &str)>, on_change: impl
     // The swatches wrap onto a second line where the space is narrow (a preview pane).
     let flow = gtk::FlowBox::new();
     flow.set_selection_mode(gtk::SelectionMode::None);
+    flow.set_min_children_per_line(5);
     flow.set_max_children_per_line(16);
     flow.set_column_spacing(6);
     flow.set_row_spacing(6);
@@ -1721,6 +1863,10 @@ pub fn colour_picker(current: &str, theme: Option<(&str, &str)>, on_change: impl
     let entry = gtk::Entry::new();
     entry.add_css_class("mono");
     entry.set_width_chars(8);
+    entry.set_max_width_chars(8);
+    entry.set_hexpand(false);
+    entry.set_halign(gtk::Align::End);
+    entry.set_valign(gtk::Align::Center);
     entry.set_max_length(7);
     let guard = Rc::new(Cell::new(false));
     let on_change: Rc<dyn Fn(String)> = Rc::new(on_change);
@@ -1775,6 +1921,10 @@ pub fn colour_picker(current: &str, theme: Option<(&str, &str)>, on_change: impl
         add_swatch(hex, &format!("{label} ({hex})"), Some("theme-swatch"));
     }
     for (hex, name) in PRESET_COLOURS {
+        // The theme's own is there already.
+        if theme.is_some_and(|(_, t)| t.eq_ignore_ascii_case(hex)) {
+            continue;
+        }
         add_swatch(hex, name, None);
     }
 
@@ -2167,6 +2317,9 @@ mod tests {
         assert_eq!(glyph_for("Go back to this"), "reset");
         assert_eq!(glyph_for("Disconnect"), "disconnect");
         assert_eq!(glyph_for("Export..."), "external");
-        assert_eq!(glyph_for("Something new"), "dot");
+        assert_eq!(glyph_for("Preview"), "show");
+        assert_eq!(glyph_for("Pause"), "clock");
+        // Nothing fits: no glyph, rather than one that says nothing.
+        assert_eq!(glyph_for("Something new"), "");
     }
 }

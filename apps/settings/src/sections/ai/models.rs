@@ -119,7 +119,7 @@ fn progress_bar(model: &str, width: i32) -> gtk::ProgressBar {
 }
 
 fn button(label: &str, action: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
-    let b = gtk::Button::with_label(label);
+    let b = widgets::text_button(label);
     b.set_valign(gtk::Align::Center);
     b.connect_clicked(action);
     b

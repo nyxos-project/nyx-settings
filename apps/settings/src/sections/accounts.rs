@@ -125,7 +125,7 @@ pub fn helper_notice(section: &'static str, what: &str) -> (bool, Option<gtk::Bo
         )
     };
     let b = widgets::banner(&text, false);
-    let set_up = gtk::Button::with_label(button);
+    let set_up = widgets::text_button(button);
     set_up.set_valign(gtk::Align::Center);
     set_up.set_tooltip_text(Some("Installs the helper to /usr/local/lib/settings"));
     set_up.connect_clicked(move |_| {
@@ -590,7 +590,7 @@ fn last_sign_ins() -> HashMap<String, String> {
 pub(crate) fn friendly_when(when: &glib::DateTime, now: &glib::DateTime) -> String {
     let day = |d: &glib::DateTime| (d.year(), d.day_of_year());
     let yesterday = now.add_days(-1).ok();
-    let time = when.format("%H:%M").map(|s| s.to_string()).unwrap_or_default();
+    let time = crate::units::clock(when, "{}");
     if day(when) == day(now) {
         format!("Today at {time}")
     } else if yesterday.as_ref().is_some_and(|y| day(y) == day(when)) {
@@ -694,13 +694,12 @@ pub(crate) fn for_everyone(page: &Page, people: &Rc<People>) {
     g.add(&r);
 
     if cmd::present("omarchy-sudo-passwordless") {
-        let (r, _) = widgets::nav_row(
-            Some("alarm-symbolic"),
-            "Pause the sudo password",
-            "For a few minutes, then it asks again",
-            "",
-            || terminal("omarchy-sudo-passwordless"),
-        );
+        let (r, _) = widgets::button_row("Pause the sudo password", "For a few minutes, then it asks again", "Pause", |_| {
+            terminal("omarchy-sudo-passwordless")
+        });
+        r.set_tooltip_text(Some("Opens a terminal, which asks for your password first"));
+        r.prepend(&widgets::tile("alarm-symbolic"));
+        r.add_css_class("with-tile");
         widgets::keywords("sudo password nopasswd root admin administrator access passwordless");
         g.add(&r);
     }
@@ -829,7 +828,7 @@ pub(crate) fn lock_buttons(people: &People, u: &User) -> gtk::Box {
     };
     for &lock_it in actions {
         let n = u.name.clone();
-        let b = gtk::Button::with_label(if lock_it { "Lock" } else { "Unlock" });
+        let b = widgets::text_button(if lock_it { "Lock" } else { "Unlock" });
         b.set_tooltip_text(Some(if lock_it { "Stop them signing in; their files stay" } else { "Let them sign in again" }));
         b.set_sensitive(people.can_edit);
         b.connect_clicked(move |b| {
@@ -979,7 +978,7 @@ fn groups_section(page: &Page, users: &[User], groups: &[Group], can_edit: bool)
             content.append(&chips);
             if custom {
                 let name = gr.name.clone();
-                let rename = gtk::Button::with_label("Rename");
+                let rename = widgets::text_button("Rename");
                 rename.set_halign(gtk::Align::Start);
                 let n = name.clone();
                 rename.connect_clicked(move |_| rename_group(&n));
@@ -1236,13 +1235,10 @@ fn security_rows(g: &widgets::Group) {
         .collect();
     let drive = cmd::present("omarchy-drive-password");
     if biometrics {
-        let (r, _) = widgets::nav_row(
-            Some("security-high-symbolic"),
-            "Face, fingerprint and security keys",
-            "On Sign-in & Security",
-            "",
-            || window::navigate("sign-in"),
-        );
+        let (r, _) =
+            widgets::nav_row(Some("security-high-symbolic"), "Face, fingerprint and security keys", "On Sign-in", "", || {
+                window::navigate("sign-in")
+            });
         widgets::keywords("face fingerprint security key fido2 yubikey biometric");
         g.add(&r);
     }
@@ -1268,11 +1264,11 @@ fn security_page(page: &Page, items: &[&'static Security], drive: bool) {
     for (_, title, desc, setup, remove, kw) in items.iter().copied() {
         let controls = widgets::hbox(8);
         let (setup, remove) = (*setup, *remove);
-        let on = gtk::Button::with_label("Set up…");
+        let on = widgets::text_button("Set up…");
         on.connect_clicked(move |_| terminal(setup));
         controls.append(&on);
         if cmd::present(remove) {
-            let off = gtk::Button::with_label("Remove…");
+            let off = widgets::text_button("Remove…");
             off.connect_clicked(move |_| terminal(remove));
             controls.append(&off);
         }

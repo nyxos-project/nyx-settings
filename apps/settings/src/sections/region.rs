@@ -142,7 +142,7 @@ pub(crate) fn add_language() {
         if !options.is_empty() {
             let dd = widgets::dropdown(&options, "");
             dd.set_enable_search(true);
-            let add = gtk::Button::with_label("Add");
+            let add = widgets::text_button("Add");
             add.add_css_class("suggested-action");
             let opts = options.clone();
             let d2 = dd.clone();

@@ -306,7 +306,7 @@ pub fn build(page: &Page) {
     lock.set_child(Some(&inner));
     lock.connect_clicked(|_| cmd::spawn(super::lock_command()));
     let column = pages::preview_column(&pv);
-    let (head, _, _) = pages::preview_head(
+    let (head, _, head_line) = pages::preview_head(
         "After your last touch",
         "What this computer does when you walk away, as you set it.",
         &[lock.upcast_ref()],
@@ -353,11 +353,23 @@ pub fn build(page: &Page) {
         }
     }
     column.append(&strip);
+    let awake_now = Rc::new(Cell::new(awake()));
     let describe = {
-        let (secs, whens, shown) = (secs.clone(), whens.clone(), saver_shown.clone());
+        let (secs, whens, shown, awake) = (secs.clone(), whens.clone(), saver_shown.clone(), awake_now.clone());
         move || {
+            head_line.set_text(if awake.get() {
+                "Stay awake is on, so none of this happens until you turn it off."
+            } else {
+                "What this computer does when you walk away, as you set it."
+            });
             for (i, l) in whens.iter().enumerate() {
-                l.set_text(&if i == 0 && !shown.get() { "Not shown".to_string() } else { after(secs[i].get()) });
+                l.set_text(&if awake.get() {
+                    "Held off".to_string()
+                } else if i == 0 && !shown.get() {
+                    "Not shown".to_string()
+                } else {
+                    after(secs[i].get())
+                });
             }
         }
     };
@@ -367,9 +379,10 @@ pub fn build(page: &Page) {
     axis_card.add_css_class("nx2-lks-axis");
     let dragging: Rc<Cell<Option<(usize, f64)>>> = Rc::default();
     let axis = {
-        let (secs, dragging) = (secs.clone(), dragging.clone());
+        let (secs, dragging, saver) = (secs.clone(), dragging.clone(), saver_shown.clone());
         widgets::drawing(92, move |cr, p, accent, w, _| {
-            let s = [secs[0].get(), secs[1].get(), secs[2].get(), secs[3].get()];
+            let saver = if saver.get() { secs[0].get() } else { 0 };
+            let s = [saver, secs[1].get(), secs[2].get(), secs[3].get()];
             let (end, hot) = match dragging.get() {
                 Some((i, end)) => (end, Some(i)),
                 None => (axis_end(s.iter().copied().max().unwrap_or(0) as f64 / 60.0), None),
@@ -430,10 +443,17 @@ pub fn build(page: &Page) {
     }
     widgets::keywords("idle timeout minutes screensaver screen off dpms sleep suspend lock never");
     let (r, _) = widgets::switch_row("Show the screensaver", "Off goes straight to the lock screen", saver_shown.get(), {
-        let (shown, describe) = (saver_shown.clone(), describe.clone());
+        let (shown, describe, axis, scales) = (saver_shown.clone(), describe.clone(), axis.clone(), scales.clone());
+        if let Some(s) = scales.borrow().first() {
+            s.set_sensitive(shown.get());
+        }
         move |on| {
             shown.set(on);
             describe();
+            axis.queue_draw();
+            if let Some(s) = scales.borrow().first() {
+                s.set_sensitive(on);
+            }
             cmd::spawn(&["omarchy-toggle-screensaver"]);
         }
     });
@@ -445,13 +465,14 @@ pub fn build(page: &Page) {
     // Dragging a handle on the axis moves its slider.
     let drag = gtk::GestureDrag::new();
     {
-        let (secs, scales, axis2) = (secs.clone(), scales.clone(), axis.clone());
+        let (secs, scales, axis2, saver) = (secs.clone(), scales.clone(), axis.clone(), saver_shown.clone());
         let start_x = Rc::new(Cell::new(0.0));
         let (sx, dragging1) = (start_x.clone(), dragging.clone());
         drag.connect_drag_begin(move |_, x, _| {
             let w = axis2.width() as f64;
             let (x0, x1) = axis_span(w);
-            let s = [secs[0].get(), secs[1].get(), secs[2].get(), secs[3].get()];
+            let shown = if saver.get() { secs[0].get() } else { 0 };
+            let s = [shown, secs[1].get(), secs[2].get(), secs[3].get()];
             let end = axis_end(s.iter().copied().max().unwrap_or(0) as f64 / 60.0);
             let near = (0..secs.len())
                 .filter(|i| s[*i] > 0)
@@ -525,8 +546,12 @@ pub fn build(page: &Page) {
 
     let g = page.group("Right now");
     let sw = gtk::Switch::new();
-    sw.set_active(awake());
-    sw.connect_active_notify(|s| cmd::spawn(&["omarchy-toggle-idle", if s.is_active() { "stay-awake" } else { "allow-idle" }]));
+    sw.set_active(awake_now.get());
+    sw.connect_active_notify(move |s| {
+        awake_now.set(s.is_active());
+        describe();
+        cmd::spawn(&["omarchy-toggle-idle", if s.is_active() { "stay-awake" } else { "allow-idle" }]);
+    });
     g.add(&widgets::icon_row(
         "weather-clear-symbolic",
         "Stay awake",

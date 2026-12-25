@@ -346,7 +346,7 @@ window.settings-window button.sv-link {
 }
 
 .sv-log-text.warn {
-  color: @theme_warning;
+  color: @warning_text;
 }
 
 .sv-log-text.bad {

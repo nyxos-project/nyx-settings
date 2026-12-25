@@ -66,9 +66,40 @@ pub fn fetch_ahead<C: AsRef<[&'static str]>>(commands: &[C]) {
             let answer = run(&refs).map_err(|e| format!("{e:#}"));
             let mut ahead = AHEAD.lock().unwrap_or_else(|e| e.into_inner());
             ahead.retain(|(a, _, _)| *a != args);
+            ASKED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(a, _)| *a != args);
             ahead.push((args, Instant::now(), answer));
         });
     }
+}
+
+/// Commands [`fetched`] has asked that haven't answered yet, and since when.
+static ASKED: Mutex<Vec<(Vec<String>, Instant)>> = Mutex::new(Vec::new());
+
+/// Whether each of these has a recent answer; runs those that don't, once.
+pub fn fetched(commands: &[Vec<&'static str>]) -> bool {
+    let same = |a: &[String], b: &[&str]| a.iter().map(String::as_str).eq(b.iter().copied());
+    let missing: Vec<Vec<&'static str>> = {
+        let ahead = AHEAD.lock().unwrap_or_else(|e| e.into_inner());
+        let fresh = |c: &Vec<&str>| ahead.iter().any(|(a, at, _)| at.elapsed() < AHEAD_FOR && same(a, c));
+        commands.iter().filter(|c| !fresh(c)).cloned().collect()
+    };
+    if missing.is_empty() {
+        return true;
+    }
+    let ask: Vec<Vec<&'static str>> = {
+        let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        asked.retain(|(_, at)| at.elapsed() < AHEAD_FOR);
+        let new: Vec<_> = missing.into_iter().filter(|c| !asked.iter().any(|(a, _)| same(a, c))).collect();
+        asked.extend(new.iter().map(|c| (c.iter().map(|s| s.to_string()).collect(), Instant::now())));
+        new
+    };
+    fetch_ahead(&ask);
+    false
+}
+
+/// Like nyx-core's `output`, but a page being built takes the answer fetched ahead.
+pub fn output(args: &[&str]) -> Option<String> {
+    read(args).ok()
 }
 
 /// Drop every answer fetched ahead: something changed, so they may be stale.
@@ -96,4 +127,23 @@ pub fn read(args: &[&str]) -> Result<String> {
         }
     }
     run(args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_asked_for_ahead_arrive_and_are_used_once_building() {
+        let ask = vec![vec!["printf", "ready"], vec!["false"]];
+        let started = Instant::now();
+        while !fetched(&ask) {
+            assert!(started.elapsed() < Duration::from_secs(10), "never answered");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(building(|| output(&["printf", "ready"])).as_deref(), Some("ready"));
+        // A command that fails has answered too: the page isn't held up for it.
+        assert_eq!(building(|| output(&["false"])), None);
+        assert!(fetched(&[]));
+    }
 }

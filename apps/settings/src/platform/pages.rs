@@ -169,7 +169,7 @@ pub(super) fn pill(text: &str, kind: &str) -> gtk::Label {
 
 /// A button that reads as a link.
 pub(super) fn link(label: &str) -> gtk::Button {
-    let b = gtk::Button::with_label(label);
+    let b = widgets::text_button(label);
     b.add_css_class("nx2-link");
     b.set_valign(gtk::Align::Center);
     b
@@ -738,7 +738,10 @@ pub fn services(page: &Page) {
         "Everything running on this computer",
         "Every service: what it does, its log, and starting or stopping it",
         &running(&running_here).to_string(),
-        || views::open("services", Some("all")),
+        || {
+            crate::sections::services::show_system();
+            views::open("services", Some("all"))
+        },
     );
     widgets::keywords(
         "running on this computer system units service daemon systemd start stop restart enable disable failed log journal boot",
@@ -783,7 +786,7 @@ fn groups_subpage(c: &Rc<Services>) {
                 let end = widgets::hbox(8);
                 end.append(&joins);
                 end.append(&sw);
-                let r = widgets::row(name, login, Some(end.upcast_ref()));
+                let r = widgets::row(name, if name == login { "" } else { login }, Some(end.upcast_ref()));
                 r.prepend(&avatar(name, 28));
                 r.add_css_class("with-tile");
                 g.add(&r);
@@ -1057,10 +1060,7 @@ fn software_overview(page: &Page) {
     let waiting_card = crate::kit::rich_card();
     column.append(&waiting_card);
     let (store_row, _) = crate::kit::rich_row("Store", "Browse apps for you or everyone", "Open", None);
-    let click = gtk::GestureClick::new();
-    click.connect_released(move |_, _, _, _| open_store());
-    store_row.add_controller(click);
-    store_row.set_cursor_from_name(Some("pointer"));
+    widgets::opens(&store_row, open_store);
     let store_card = crate::kit::rich_card();
     store_card.append(&store_row);
     column.append(&store_card);
@@ -1070,7 +1070,7 @@ fn software_overview(page: &Page) {
     );
 
     let g = page.group("");
-    let update = gtk::Button::with_label("Update");
+    let update = widgets::text_button("Update");
     update.connect_clicked(|_| super::updates::update_kind(None));
     let up_row = widgets::row("Updates", "Checking…", Some(update.upcast_ref()));
     widgets::keywords("update upgrade new versions waiting");
@@ -1095,21 +1095,27 @@ fn software_overview(page: &Page) {
             if n > 0 {
                 update.add_css_class("suggested-action");
             }
-            for (name, kind) in list.iter().take(5) {
+            // The first few, and how many more there are.
+            let shown = if n > 6 { 5 } else { n };
+            for (name, kind) in list.iter().take(shown) {
                 let kind = match *kind {
                     "system" => "System",
                     "apps" => "App",
                     "tools" => "Developer tool",
                     "firmware" => "Firmware",
+                    "extension" => "Extension",
                     other => other,
                 };
                 waiting_card.append(&crate::kit::rich_row(name, kind, "Update", None).0);
+            }
+            if n > shown {
+                waiting_card.append(&crate::kit::rich_row(&format!("And {} more", n - shown), "On the Updates page", "", None).0);
             }
             waiting_card.set_visible(n > 0);
         });
     }
     let browse_button = |view: &'static str| {
-        let b = gtk::Button::with_label("Browse");
+        let b = widgets::text_button("Browse");
         b.connect_clicked(move |_| views::open("software", Some(view)));
         b
     };
@@ -1119,11 +1125,11 @@ fn software_overview(page: &Page) {
     let everyones = widgets::row("For everyone", "System-wide", Some(browse_button("all").upcast_ref()));
     widgets::keywords("everyone system wide packages pacman aur move flatpak my account");
     g.add(&everyones);
-    let open = gtk::Button::with_label("Open");
+    let open = widgets::text_button("Open");
     open.connect_clicked(|_| open_store());
     g.add(&widgets::row("Open Store", "", Some(open.upcast_ref())));
     widgets::keywords("nyx store install apps catalog flathub aur");
-    let manage = gtk::Button::with_label("Manage");
+    let manage = widgets::text_button("Manage");
     manage.connect_clicked(|_| views::open("software", Some("mine")));
     g.add(&widgets::row("Installed apps", "", Some(manage.upcast_ref())));
     widgets::keywords("installed apps remove uninstall manage");
@@ -1255,13 +1261,10 @@ fn installed_apps(page: &Page, start: usize) {
     sources.append(&source("utilities-terminal-symbolic", "In a terminal", lines.upcast_ref(), None));
     column.append(&sources);
     let links = card();
-    let (r, _) = widgets::nav_row(
-        Some("view-app-grid-symbolic"),
-        "Default apps",
-        "Which app opens each kind of file",
-        "Default Apps",
-        || window::navigate("apps"),
-    );
+    let (r, _) =
+        widgets::nav_row(Some("view-app-grid-symbolic"), "Default apps", "Which app opens each kind of file", "Defaults", || {
+            window::navigate("apps")
+        });
     links.append(&r);
     let (r, _) = widgets::nav_row(
         Some("software-update-available-symbolic"),
@@ -1329,15 +1332,12 @@ fn installed_apps(page: &Page, start: usize) {
             r.add_css_class("with-tile");
             r.add_css_class("nav-row");
             r.add_css_class("nx2-pick-row");
-            r.set_cursor_from_name(Some("pointer"));
-            let click = gtk::GestureClick::new();
             let w = Rc::downgrade(&sw);
-            click.connect_released(move |_, _, _, _| {
+            widgets::opens(&r, move || {
                 if let Some(sw) = w.upgrade() {
                     show_item(&sw, which, Some(i));
                 }
             });
-            r.add_controller(click);
             list.append(&r);
             sw.rows.borrow_mut().push((which, i, r));
         }
@@ -1360,7 +1360,7 @@ fn installed_apps(page: &Page, start: usize) {
     }
     let g = page.group("");
     gap(&g);
-    let open = gtk::Button::with_label("Open Store");
+    let open = widgets::text_button("Open Store");
     open.connect_clicked(|_| open_store());
     g.add(&widgets::icon_row(
         "system-software-install-symbolic",
@@ -1412,7 +1412,7 @@ fn show_item(sw: &Rc<Software>, which: usize, i: Option<usize>) {
         l.set_wrap(true);
         text.append(&l);
         hero.append(&text);
-        let store = gtk::Button::with_label("Open Store");
+        let store = widgets::text_button("Open Store");
         store.add_css_class("suggested-action");
         store.connect_clicked(|_| open_store());
         buttons.append(&store);
@@ -1443,7 +1443,7 @@ fn show_item(sw: &Rc<Software>, which: usize, i: Option<usize>) {
     hero.append(&text);
 
     if let Some(info) = item.info.clone() {
-        let open = gtk::Button::with_label("Open");
+        let open = widgets::text_button("Open");
         open.add_css_class("suggested-action");
         open.connect_clicked(move |_| {
             if let Err(e) = info.launch(&[], None::<&gio::AppLaunchContext>) {
@@ -1933,7 +1933,7 @@ pub fn boot(page: &Page) {
     }
     picker.add_css_class("nx2-bt-pick");
     picker.set_size_request(420, -1);
-    let choose = gtk::Button::with_label("Choose");
+    let choose = widgets::text_button("Choose");
     let popover = gtk::Popover::new();
     popover.set_child(Some(&picker));
     popover.set_parent(&choose);

@@ -221,7 +221,7 @@ pub fn cross_links(links: &[(&str, &'static str)]) -> gtk::Box {
     let row = hbox(8);
     row.add_css_class("cross-links");
     for (name, page) in links {
-        let b = gtk::Button::with_label(name);
+        let b = crate::widgets::text_button(name);
         b.add_css_class("flat");
         let page = *page;
         b.connect_clicked(move |_| crate::window::navigate(page));

@@ -728,7 +728,7 @@ fn reminders(content: &gtk::Box) -> usize {
     let message = gtk::Entry::new();
     message.set_placeholder_text(Some("Message (optional)"));
     message.set_hexpand(true);
-    let set = gtk::Button::with_label("Remind me");
+    let set = widgets::text_button("Remind me");
     set.add_css_class("suggested-action");
     let form = widgets::hbox(8);
     form.append(&minutes);
@@ -801,7 +801,7 @@ fn weather(content: &gtk::Box) {
         ("omarchy-notification-weather", "Weather"),
     ] {
         if cmd::present(script) {
-            let b = gtk::Button::with_label(label);
+            let b = widgets::text_button(label);
             b.connect_clicked(move |_| cmd::spawn(&[script]));
             controls.append(&b);
         }
@@ -843,7 +843,7 @@ fn omarchy_dictation(content: &gtk::Box) -> Option<String> {
         if id == "voxtype" && here {
             for (script, label) in [("omarchy-voxtype-config", "Settings"), ("omarchy-voxtype-model", "Voice model")] {
                 if cmd::present(script) {
-                    let b = gtk::Button::with_label(label);
+                    let b = widgets::text_button(label);
                     b.connect_clicked(move |_| cmd::spawn(&[script]));
                     controls.append(&b);
                 }
@@ -851,12 +851,12 @@ fn omarchy_dictation(content: &gtk::Box) -> Option<String> {
         }
         if !used {
             // Installing it also makes it the one the shortcut runs.
-            let b = gtk::Button::with_label(if here { "Use" } else { "Install…" });
+            let b = widgets::text_button(if here { "Use" } else { "Install…" });
             b.connect_clicked(move |_| cmd::spawn(&["omarchy-default-dictation", id]));
             controls.append(&b);
         }
         if here {
-            let b = gtk::Button::with_label("Remove…");
+            let b = widgets::text_button("Remove…");
             b.connect_clicked(move |_| terminal(&format!("omarchy-remove-dictation-{id}")));
             controls.append(&b);
         }
@@ -1036,7 +1036,7 @@ fn tools(content: &gtk::Box) -> bool {
     let controls = widgets::hbox(8);
     for (script, label) in [("omarchy-restart-audio", "Sound"), ("omarchy-restart-shell", "Bar and menus")] {
         if cmd::present(script) {
-            let b = gtk::Button::with_label(label);
+            let b = widgets::text_button(label);
             b.connect_clicked(move |b| {
                 b.set_sensitive(false);
                 let b = b.clone();

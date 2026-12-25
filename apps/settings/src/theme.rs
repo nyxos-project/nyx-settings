@@ -73,11 +73,15 @@ fn swatch_colors(p: &Palette) -> String {
 /// The surfaces the mockup sets a shade below the page: the sidebar, and the stage a
 /// preview sits on. A dark theme goes darker; a light one only a touch, so it stays light.
 fn depth_colors(bg: &str) -> String {
-    let (sidebar, stage, stage_low) = if is_light(bg) { (0.035, 0.03, 0.06) } else { (0.25, 0.35, 0.3) };
+    let light = is_light(bg);
+    let (sidebar, stage, stage_low) = if light { (0.035, 0.03, 0.06) } else { (0.25, 0.35, 0.3) };
+    // Amber words on a light page are too faint to read, so there they're a dark amber.
+    let warning = if light { 0.45 } else { 0.0 };
     format!(
         "@define-color settings_sidebar mix(@theme_bg, black, {sidebar});\n\
          @define-color settings_stage mix(@theme_bg, black, {stage});\n\
-         @define-color settings_stage_low mix(@theme_bg, black, {stage_low});\n"
+         @define-color settings_stage_low mix(@theme_bg, black, {stage_low});\n\
+         @define-color warning_text mix(@theme_warning, black, {warning});\n"
     )
 }
 
@@ -109,7 +113,6 @@ const ICONS: &[(&str, &str)] = &[
     ("settings-glyph-connect-symbolic", include_str!("../data/icons/settings-glyph-connect-symbolic.svg")),
     ("settings-glyph-delete-symbolic", include_str!("../data/icons/settings-glyph-delete-symbolic.svg")),
     ("settings-glyph-disconnect-symbolic", include_str!("../data/icons/settings-glyph-disconnect-symbolic.svg")),
-    ("settings-glyph-dot-symbolic", include_str!("../data/icons/settings-glyph-dot-symbolic.svg")),
     ("settings-glyph-download-symbolic", include_str!("../data/icons/settings-glyph-download-symbolic.svg")),
     ("settings-glyph-edit-symbolic", include_str!("../data/icons/settings-glyph-edit-symbolic.svg")),
     ("settings-glyph-eject-symbolic", include_str!("../data/icons/settings-glyph-eject-symbolic.svg")),
@@ -135,6 +138,19 @@ const ICONS: &[(&str, &str)] = &[
     ("settings-glyph-share-symbolic", include_str!("../data/icons/settings-glyph-share-symbolic.svg")),
     ("settings-glyph-sleep-symbolic", include_str!("../data/icons/settings-glyph-sleep-symbolic.svg")),
     ("settings-glyph-trash-symbolic", include_str!("../data/icons/settings-glyph-trash-symbolic.svg")),
+    ("settings-glyph-camera-symbolic", include_str!("../data/icons/settings-glyph-camera-symbolic.svg")),
+    ("settings-glyph-charge-symbolic", include_str!("../data/icons/settings-glyph-charge-symbolic.svg")),
+    ("settings-glyph-clock-symbolic", include_str!("../data/icons/settings-glyph-clock-symbolic.svg")),
+    ("settings-glyph-copy-symbolic", include_str!("../data/icons/settings-glyph-copy-symbolic.svg")),
+    ("settings-glyph-go-symbolic", include_str!("../data/icons/settings-glyph-go-symbolic.svg")),
+    ("settings-glyph-info-symbolic", include_str!("../data/icons/settings-glyph-info-symbolic.svg")),
+    ("settings-glyph-key-symbolic", include_str!("../data/icons/settings-glyph-key-symbolic.svg")),
+    ("settings-glyph-keyboard-symbolic", include_str!("../data/icons/settings-glyph-keyboard-symbolic.svg")),
+    ("settings-glyph-logout-symbolic", include_str!("../data/icons/settings-glyph-logout-symbolic.svg")),
+    ("settings-glyph-play-symbolic", include_str!("../data/icons/settings-glyph-play-symbolic.svg")),
+    ("settings-glyph-search-symbolic", include_str!("../data/icons/settings-glyph-search-symbolic.svg")),
+    ("settings-glyph-show-symbolic", include_str!("../data/icons/settings-glyph-show-symbolic.svg")),
+    ("settings-glyph-stop-symbolic", include_str!("../data/icons/settings-glyph-stop-symbolic.svg")),
     // Adwaita has none; the Laptop extension uses it.
     ("computer-laptop-symbolic", include_str!("../data/icons/computer-laptop-symbolic.svg")),
 ];

@@ -213,7 +213,7 @@ pub fn build_with_preview(page: &Page, pv: &widgets::Preview) {
                     let (f, id) = (f.clone(), id.clone());
                     move || f(Some(id.clone()))
                 });
-                let manage = gtk::Button::with_label("Manage");
+                let manage = widgets::text_button("Manage");
                 manage.set_valign(gtk::Align::Center);
                 manage.connect_clicked(move |_| f(Some(id.clone())));
                 row.append(&manage);
@@ -233,7 +233,9 @@ pub fn build_with_preview(page: &Page, pv: &widgets::Preview) {
                 b.add_css_class("choice-card");
                 let col = widgets::vbox(2);
                 let logo = match provider {
-                    Some(p) => super::account_icons::image(super::account_icons::logo_for_provider(p), 22).upcast::<gtk::Widget>(),
+                    Some(p) => {
+                        super::account_icons::image(super::account_icons::logo_for_provider(p), 22).upcast::<gtk::Widget>()
+                    }
                     None => gtk::Image::from_icon_name("list-add-symbolic").upcast(),
                 };
                 logo.set_halign(gtk::Align::Start);
@@ -597,7 +599,7 @@ fn add_preview(shown: &gtk::Box, foot: &gtk::Label, close: Option<impl Fn() + 's
     d.set_wrap(true);
     text.append(&d);
     files.append(&text);
-    let add = gtk::Button::with_label("Add cloud storage");
+    let add = widgets::text_button("Add cloud storage");
     add.set_valign(gtk::Align::Center);
     add.connect_clicked(|_| super::cloud::onboarding(None, None));
     files.append(&add);
@@ -681,10 +683,10 @@ fn footer(body: &gtk::Box, dialog: &gtk::Window, action: &str) -> gtk::Button {
     row.set_halign(gtk::Align::End);
     row.set_margin_top(12);
     let close = dialog.clone();
-    let cancel = gtk::Button::with_label("Cancel");
+    let cancel = widgets::text_button("Cancel");
     cancel.connect_clicked(move |_| close.close());
     row.append(&cancel);
-    let save = gtk::Button::with_label(action);
+    let save = widgets::text_button(action);
     save.add_css_class("suggested-action");
     row.append(&save);
     if let Some(card) = dialog.child().and_then(|w| w.downcast::<gtk::Box>().ok()) {
@@ -720,7 +722,7 @@ fn setup_account(provider: &'static str) {
         let config = section(&body, "One-time provider setup");
         config
             .append(&widgets::label("Signing in this way needs an OAuth client (an app registration) you create with the provider first. Fastmail, iCloud and Gmail mail, Nextcloud and other servers use an app password instead.", "dim"));
-        let guide = gtk::Button::with_label("Open step-by-step setup guide");
+        let guide = widgets::text_button("Open step-by-step setup guide");
         guide.set_halign(gtk::Align::Start);
         guide.connect_clicked(|_| {
             let personal =
@@ -1005,10 +1007,10 @@ fn save_bar(body: &gtk::Box, redo: Rc<dyn Fn()>) -> (gtk::Box, gtk::Button, gtk:
     note.set_hexpand(true);
     note.set_xalign(1.0);
     bar.append(&note);
-    let cancel = gtk::Button::with_label("Cancel");
+    let cancel = widgets::text_button("Cancel");
     cancel.connect_clicked(move |_| redo());
     bar.append(&cancel);
-    let save = gtk::Button::with_label("Save");
+    let save = widgets::text_button("Save");
     save.add_css_class("suggested-action");
     bar.append(&save);
     body.append(&bar);
@@ -1034,7 +1036,7 @@ fn sign_in_part(page: &Page, body: &gtk::Box, account: &Account, redo: Rc<dyn Fn
     result.set_xalign(0.0);
     result.set_wrap(true);
     result.set_visible(false);
-    let check = gtk::Button::with_label("Check now");
+    let check = widgets::text_button("Check now");
     {
         let (id, result, status, errors) = (account.id.clone(), result.clone(), status.clone(), errors.clone());
         check.connect_clicked(move |b| {
@@ -1076,7 +1078,7 @@ fn sign_in_part(page: &Page, body: &gtk::Box, account: &Account, redo: Rc<dyn Fn
     g.add(&result);
     if oauth {
         let id = account.id.clone();
-        let again = gtk::Button::with_label("Sign in");
+        let again = widgets::text_button("Sign in");
         again.connect_clicked(move |_| {
             let id = id.clone();
             cmd::background(
@@ -1269,7 +1271,7 @@ fn cloud_part(body: &gtk::Box, account: &Account, part: Part, redo: Rc<dyn Fn()>
             };
             let Some(remote) = remote else {
                 let g = page.group(if part == Part::Files { "Files" } else { "Notes" });
-                let connect = gtk::Button::with_label("Connect");
+                let connect = widgets::text_button("Connect");
                 let id = account.id.clone();
                 let redo = redo.clone();
                 connect.connect_clicked(move |b| {
@@ -1345,7 +1347,7 @@ fn files_part(page: &Page, account: &Account, remote: nyx_cloud::Remote, redo: R
         ("Not connected".to_string(), "It connects the first time you open it in Files".to_string())
     };
     let controls = widgets::hbox(6);
-    let test = gtk::Button::with_label("Test");
+    let test = widgets::text_button("Test");
     {
         let (id, redo) = (remote.id.clone(), redo.clone());
         test.connect_clicked(move |_| {
@@ -1363,7 +1365,7 @@ fn files_part(page: &Page, account: &Account, remote: nyx_cloud::Remote, redo: R
         });
     }
     controls.append(&test);
-    let toggle = gtk::Button::with_label(if connected { "Disconnect" } else { "Connect" });
+    let toggle = widgets::text_button(if connected { "Disconnect" } else { "Connect" });
     {
         let (id, redo) = (remote.id.clone(), redo.clone());
         toggle.connect_clicked(move |_| {
@@ -1470,7 +1472,7 @@ fn notes_part(page: &Page, body: &gtk::Box, account: &Account, remote: nyx_cloud
     vault.set_placeholder_text(Some("A folder on this computer"));
     vault.set_hexpand(true);
     reveal_on_edit(&vault, &bar);
-    let choose = gtk::Button::with_label("Choose…");
+    let choose = widgets::text_button("Choose…");
     {
         let vault = vault.clone();
         choose.connect_clicked(move |_| {
@@ -1551,7 +1553,7 @@ fn sync_part(page: &Page) {
                         } else {
                             "Changed both here and on the provider"
                         };
-                        let review = gtk::Button::with_label("Review…");
+                        let review = widgets::text_button("Review…");
                         let i = issue.clone();
                         review.connect_clicked(move |_| review_issue(i.clone()));
                         issues.append(&widgets::icon_row(
@@ -1580,7 +1582,7 @@ fn sync_part(page: &Page) {
                 Ok(list) => {
                     for entry in list {
                         let key = entry.key.clone();
-                        let open = gtk::Button::with_label("Review…");
+                        let open = widgets::text_button("Review…");
                         open.connect_clicked(move |_| history_detail(key.clone()));
                         versions.append(&widgets::icon_row(
                             "document-open-recent-symbolic",

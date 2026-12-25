@@ -215,7 +215,7 @@ fn smb_dialog() {
     });
     let on_demand = on_demand_switch(&body, true);
     let ro = read_only_switch(&body);
-    let test = gtk::Button::with_label("Test connection");
+    let test = widgets::text_button("Test connection");
     test.set_halign(gtk::Align::Start);
     body.append(&test);
 
@@ -454,7 +454,7 @@ fn ssh_dialog() {
     note.set_wrap(true);
     note.set_xalign(0.0);
     body.append(&note);
-    let test = gtk::Button::with_label("Test connection");
+    let test = widgets::text_button("Test connection");
     test.set_halign(gtk::Align::Start);
     body.append(&test);
     let t2 = target.clone();
@@ -797,7 +797,9 @@ pub fn build(page: &Page) {
 
 /// The ways to add a mount: (icon, the mockup's name, its line, what it is, its dialog).
 const KINDS: [(&str, &str, &str, &str, fn()); 4] = [
-    ("drive-harddisk-symbolic", "Local disk", "Partition or whole drive", "A partition, mounted at a folder every time", || startup_dialog(None)),
+    ("drive-harddisk-symbolic", "Local disk", "Partition or whole drive", "A partition, mounted at a folder every time", || {
+        startup_dialog(None)
+    }),
     ("folder-remote-symbolic", "NAS / Windows share", "SMB / CIFS", "Shared folders from a NAS or a Windows PC", smb_dialog),
     ("network-workgroup-symbolic", "NFS share", "", "Shared folders from a Linux server or NAS", nfs_dialog),
     ("utilities-terminal-symbolic", "SSH folder", "", "A folder on another computer you can sign in to", ssh_dialog),
@@ -814,7 +816,7 @@ fn list(page: &Page, ui: &Rc<Ui>) {
             State::Waiting => "When opened",
             State::Not => "Not mounted",
         };
-        let edit = gtk::Button::with_label("Edit");
+        let edit = widgets::text_button("Edit");
         let (ui2, dir) = (ui.clone(), m.dir.clone());
         edit.connect_clicked(move |_| {
             PICKED.with(|p| *p.borrow_mut() = Some(dir.clone()));
@@ -830,25 +832,24 @@ fn list(page: &Page, ui: &Rc<Ui>) {
         );
         r.set_tooltip_text(Some(&format!("In {}", short_dir(&m.dir))));
         r.add_css_class("cn-click");
-        r.set_cursor_from_name(Some("pointer"));
         let (ui2, dir) = (ui.clone(), m.dir.clone());
-        let click = gtk::GestureClick::new();
-        click.connect_released(move |_, _, _, _| {
+        widgets::opens(&r, move || {
             PICKED.with(|p| *p.borrow_mut() = Some(dir.clone()));
             show(&ui2, None);
         });
-        r.add_controller(click);
         ui.rows.borrow_mut().push((m.dir.clone(), r.clone()));
         g.add(&r);
     }
     // A plain button (so it gets the + glyph) that opens the kinds.
-    let add = gtk::Button::with_label("Add");
+    let add = widgets::text_button("Add");
     add.add_css_class("accent");
-    add.set_tooltip_text(Some("Adding one asks for your password once, then remembers it for a few minutes (Users can turn this off)."));
+    add.set_tooltip_text(Some(
+        "Adding one asks for your password once, then remembers it for a few minutes (Users can turn this off).",
+    ));
     let menu = widgets::vbox(2);
     let popover = gtk::Popover::new();
     for (_, name, _, _, open) in KINDS {
-        let b = gtk::Button::with_label(name);
+        let b = widgets::text_button(name);
         b.add_css_class("flat");
         let pop = popover.clone();
         b.connect_clicked(move |_| {
@@ -985,7 +986,7 @@ fn show(ui: &Rc<Ui>, part: Option<udisks::Part>) {
     if m.kind == Kind::Ssh {
         let unit = mounts::ssh_unit_name(&m.id);
         let (label, verb) = if state == State::Mounted { ("Unmount", "stop") } else { ("Mount", "start") };
-        let b = gtk::Button::with_label(label);
+        let b = widgets::text_button(label);
         b.set_valign(gtk::Align::Center);
         b.connect_clicked(move |b| {
             b.set_sensitive(false);

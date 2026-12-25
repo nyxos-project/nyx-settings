@@ -137,7 +137,7 @@ pub fn home_updates(page: &Page, hero: Rc<Hero>) {
             widgets::begin_section("home");
             for a in accounts.iter().filter(|a| a.status == "needs_sign_in") {
                 let name = if a.label.trim().is_empty() { a.identity.as_str() } else { a.label.as_str() };
-                let b = gtk::Button::with_label("Sign in");
+                let b = widgets::text_button("Sign in");
                 b.set_valign(gtk::Align::Center);
                 b.connect_clicked(|_| window::navigate("online-accounts"));
                 let desc = a
@@ -174,7 +174,7 @@ pub fn home_updates(page: &Page, hero: Rc<Hero>) {
                 1 => format!("{free} free · 1 snapshot is kept."),
                 n => format!("{free} free · {n} snapshots are kept."),
             };
-            let b = gtk::Button::with_label("Clean up");
+            let b = widgets::text_button("Clean up");
             b.set_valign(gtk::Align::Center);
             b.connect_clicked(|_| window::navigate("disks"));
             let r = widgets::icon_row(
@@ -199,12 +199,12 @@ pub fn about(page: &Page) {
         g.add(&r);
     }
     let cached = crate::backend::pkgupdates::cached();
-    let waiting = (cached.checked > 0).then(|| cached.count());
+    let waiting = (cached.checked > 0).then(crate::backend::upgrades::known_waiting);
     let (r, _) = widgets::button_row(
         "Updates",
         &match waiting {
             Some(0) => "Omarchy and every package are up to date.".to_string(),
-            Some(n) => format!("{n} waiting: Omarchy, packages, the AUR and firmware."),
+            Some(n) => format!("{n} waiting: Omarchy, packages, apps, tools and firmware."),
             None => "Omarchy, packages, the AUR, apps, tools and firmware.".to_string(),
         },
         "Updates",

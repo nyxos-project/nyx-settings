@@ -18,7 +18,7 @@ pub(crate) fn cleanup_row(
     measure: impl FnOnce() -> u64 + Send + 'static,
     clean: impl Fn(gtk::Button) + 'static,
 ) {
-    let b = gtk::Button::with_label("Clean");
+    let b = widgets::text_button("Clean");
     b.set_sensitive(false);
     let size = widgets::label("Measuring…", "dim");
     let control = widgets::hbox(12);
@@ -88,7 +88,11 @@ pub fn build(page: &Page) {
                 continue;
             }
             // The mockup's line: where it's mounted, a bar, and what's free.
-            let r = widgets::row(&glib_escape(m), &udisks::fs_name(&c.fs), Some(&meter(used as f64 / size as f64, &format!("{} free", bytes_text(size.saturating_sub(used))))));
+            let r = widgets::row(
+                &glib_escape(m),
+                &udisks::fs_name(&c.fs),
+                Some(&meter(used as f64 / size as f64, &format!("{} free", bytes_text(size.saturating_sub(used))))),
+            );
             r.set_tooltip_text(Some(&format!("{} · {} used of {}", p.title(), bytes_text(used), bytes_text(size))));
             g.add(&r);
         }
@@ -99,7 +103,7 @@ pub fn build(page: &Page) {
     let list = widgets::vbox(0);
     list.append(&widgets::row("Measuring…", "", None));
     g.add(&list);
-    let open = gtk::Button::with_label("Open");
+    let open = widgets::text_button("Open");
     open.connect_clicked(|_| cmd::spawn(&["xdg-open", &paths::home().to_string_lossy()]));
     g.add(&widgets::row("Open in Files", "", Some(open.upcast_ref())));
     let home = paths::home();
@@ -112,7 +116,8 @@ pub fn build(page: &Page) {
             }
             let top = found.first().map(|f| f.1).unwrap_or(1).max(1);
             let row = |path: &str, size: u64| {
-                let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(path.to_string());
+                let name =
+                    std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(path.to_string());
                 let r = widgets::row(&glib_escape(&name), "", Some(&meter(size as f64 / top as f64, &bytes_text(size))));
                 r.set_tooltip_text(Some(path));
                 r
@@ -127,7 +132,7 @@ pub fn build(page: &Page) {
                     widgets::subpage("Biggest folders in your home", 600, move |p| {
                         let g = p.group("");
                         for (path, size) in &all {
-                            let open = gtk::Button::with_label("Open");
+                            let open = widgets::text_button("Open");
                             let p2 = path.clone();
                             open.connect_clicked(move |_| cmd::spawn(&["xdg-open", &p2]));
                             let end = widgets::hbox(12);
@@ -198,7 +203,9 @@ fn old_snapshots(g: &widgets::Group) {
     use crate::platform::snapshots;
     const DAYS: i64 = 14;
     let (r, b) = widgets::button_row("Old system snapshots", "Looking…", "Clean", |_| {});
-    r.set_tooltip_text(Some("Deletes the snapshots older than two weeks. The newest one always stays, for going back after a bad update."));
+    r.set_tooltip_text(Some(
+        "Deletes the snapshots older than two weeks. The newest one always stays, for going back after a bad update.",
+    ));
     b.set_sensitive(false);
     g.add(&r);
     widgets::keywords("snapper snapshots generations old space free restore points");

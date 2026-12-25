@@ -307,7 +307,7 @@ fn draw_desktop(cr: &gtk::cairo::Context, c: &Colours, wall: Option<&gdk_pixbuf:
         let _ = cr.fill();
     }
     set(cr, c.text, 0.92);
-    text(cr, &now("%a %H:%M"), r.cx(), r.y + bar_h / 2.0, bar_h * 0.46, true, true);
+    text(cr, &crate::units::clock_now("%a {}"), r.cx(), r.y + bar_h / 2.0, bar_h * 0.46, true, true);
     for i in 0..4 {
         set(cr, c.text, 0.65);
         cr.arc(r.x + r.w - bar_h * (0.7 + i as f64 * 0.8), r.y + bar_h / 2.0, bar_h * 0.15, 0.0, std::f64::consts::TAU);
@@ -395,7 +395,7 @@ fn draw_lock(cr: &gtk::cairo::Context, c: &Colours, wall: Option<&gdk_pixbuf::Pi
     set(cr, c.bg, 0.45);
     let _ = cr.paint();
     set(cr, c.text, 0.95);
-    text(cr, &now("%H:%M"), r.cx(), r.y + r.h * 0.36, r.h * 0.17, true, true);
+    text(cr, &crate::units::clock_now("{}"), r.cx(), r.y + r.h * 0.36, r.h * 0.17, true, true);
     set(cr, c.text, 0.75);
     text(cr, &now("%A %-d %B"), r.cx(), r.y + r.h * 0.48, r.h * 0.045, false, true);
     let (fw, fh) = (r.w * 0.34, r.h * 0.085);
@@ -951,7 +951,7 @@ fn themes_group(page: &Page, st: &Rc<State>) {
     let buttons = widgets::hbox(8);
     buttons.set_margin_top(10);
     for name in ["Install", "Import"] {
-        let b = gtk::Button::with_label(name);
+        let b = widgets::text_button(name);
         b.connect_clicked(|_| {
             open(widgets::subpage("Themes and app themes", 640, |p| {
                 super::themes::library_group(p);
@@ -1236,7 +1236,7 @@ fn apps_group(page: &Page) {
             }
         }
     };
-    let sync = gtk::Button::with_label("Sync now");
+    let sync = widgets::text_button("Sync now");
     sync.set_valign(gtk::Align::Center);
     {
         let refresh = refresh.clone();

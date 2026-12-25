@@ -99,7 +99,7 @@
 }
 
 .nx2-pill.warn {
-  color: @theme_warning;
+  color: @warning_text;
   background: alpha(@theme_warning, 0.16);
 }
 
@@ -122,7 +122,7 @@ window.settings-window button.nx2-link.armed {
 }
 
 .nx2-warn {
-  color: @theme_warning;
+  color: @warning_text;
   font-size: 0.885em;
 }
 
@@ -329,7 +329,7 @@ window.settings-window button.nx2-bt-swatch:checked .nx2-bt-swatch-name {
 }
 
 .settings-option-description.nx2-upd-has {
-  color: @theme_warning;
+  color: @warning_text;
 }
 
 .nx2-upd-node {

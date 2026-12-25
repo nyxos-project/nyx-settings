@@ -337,7 +337,7 @@ pub fn build(page: &Page) {
                             (|| rule_sheet("", "")) as fn(),
                         ),
                     ] {
-                        let b = gtk::Button::with_label(label);
+                        let b = widgets::text_button(label);
                         b.connect_clicked(move |_| act());
                         card.append(&widgets::icon_row(icon, title, desc, Some(b.upcast_ref())));
                     }
@@ -390,11 +390,8 @@ pub fn build(page: &Page) {
         let chev = gtk::Image::from_icon_name("go-next-symbolic");
         chev.add_css_class("chevron");
         row.append(&chev);
-        row.set_cursor_from_name(Some("pointer"));
-        let click = gtk::GestureClick::new();
         let show2 = show.clone();
-        click.connect_released(move |_, _, _, _| show2(Some(i)));
-        row.add_controller(click);
+        widgets::opens(&row, move || show2(Some(i)));
         g.add(&row);
         let text = crate::search::normalise(&format!("{} {} {}", e.name, tags.join(" "), e.words.join(" ")));
         widgets::keywords(&format!("{} {}", e.name, tags.join(" ")));
@@ -467,7 +464,7 @@ fn add_menu() -> gtk::MenuButton {
     let col = widgets::vbox(2);
     col.add_css_class("rl-menu");
     let item = |text: &str, act: Box<dyn Fn()>| {
-        let b = gtk::Button::with_label(text);
+        let b = widgets::text_button(text);
         b.add_css_class("flat");
         if let Some(l) = b.child().and_downcast::<gtk::Label>() {
             l.set_xalign(0.0);
@@ -641,7 +638,7 @@ fn fill_detail(detail: &gtk::Box, foot: &gtk::Label, e: &AppEntry, window_rules:
     text.append(&line);
     head.append(&text);
     if !e.rules.is_empty() {
-        let change = gtk::Button::with_label("Change match");
+        let change = widgets::text_button("Change match");
         change.set_valign(gtk::Align::Center);
         let (rules_of, class, title) = (e.rules.clone(), e.class.clone(), e.title.clone());
         change.connect_clicked(move |_| change_match(rules_of.clone(), &class, &title));
@@ -698,7 +695,7 @@ fn fill_detail(detail: &gtk::Box, foot: &gtk::Label, e: &AppEntry, window_rules:
         }
         None => match e.app.as_ref().and_then(|a| a.id()) {
             Some(id) => {
-                let add = gtk::Button::with_label("Start it");
+                let add = widgets::text_button("Start it");
                 let id = id.to_string();
                 add.connect_clicked(move |_| start_app(&id));
                 card.append(&widgets::icon_row(
@@ -734,11 +731,8 @@ fn fill_detail(detail: &gtk::Box, foot: &gtk::Label, e: &AppEntry, window_rules:
     add.add_css_class("rl-add-row");
     add.append(&gtk::Image::from_icon_name("list-add-symbolic"));
     add.append(&widgets::label(&format!("Add a rule for {}…", e.name), "rl-add-text"));
-    add.set_cursor_from_name(Some("pointer"));
-    let click = gtk::GestureClick::new();
     let (class, title) = (e.class.clone(), e.title.clone());
-    click.connect_released(move |_, _, _, _| rule_sheet(&class, &title));
-    add.add_controller(click);
+    widgets::opens(&add, move || rule_sheet(&class, &title));
     card.append(&add);
 
     // Where it opens.
@@ -1228,7 +1222,7 @@ fn rule_sheet(class: &str, title: &str) {
         g.add(&chips);
         g.add(&values);
 
-        let add = gtk::Button::with_label("Add rule");
+        let add = widgets::text_button("Add rule");
         add.add_css_class("suggested-action");
         add.set_halign(gtk::Align::End);
         let w3 = w2.clone();
@@ -1320,7 +1314,7 @@ fn layer_form() -> gtk::Box {
     effect.connect_selected_notify(move |_| sync());
     form.append(&effect);
     form.append(&value);
-    let add = gtk::Button::with_label("Add rule");
+    let add = widgets::text_button("Add rule");
     add.add_css_class("suggested-action");
     add.connect_clicked(move |_| {
         let Some(chosen) = effects.get(effect.selected() as usize) else { return };

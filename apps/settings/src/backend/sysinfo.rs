@@ -116,6 +116,16 @@ pub fn duration_text(secs: u64) -> String {
     }
 }
 
+/// Memory as it's sold: 31.1 GB usable reads as 32 GB.
+pub fn memory_text(bytes: u64) -> String {
+    let gb = bytes as f64 / (1u64 << 30) as f64;
+    let sold = [2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0, 128.0, 192.0, 256.0];
+    match sold.iter().find(|s| **s >= gb && **s - gb < **s * 0.12) {
+        Some(s) => format!("{s:.0} GB"),
+        None => bytes_text(bytes),
+    }
+}
+
 /// "1.4 GB", "512 MB", "8.0 TB".
 pub fn bytes_text(b: u64) -> String {
     let units = ["B", "KB", "MB", "GB", "TB"];

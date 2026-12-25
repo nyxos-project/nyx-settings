@@ -175,7 +175,7 @@ fn use_model(path: String) {
 }
 
 fn use_button(path: &str) -> gtk::Button {
-    let b = gtk::Button::with_label("Use");
+    let b = widgets::text_button("Use");
     b.add_css_class("suggested-action");
     let path = path.to_string();
     b.connect_clicked(move |b| {

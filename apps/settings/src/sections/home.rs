@@ -82,10 +82,12 @@ fn hero(page: &Page) -> Hero {
     let model = sysinfo::model();
     if !model.is_empty() {
         let m = widgets::label(&model, "hero-detail");
-        // Long model names wrap instead of widening the window.
+        // Two lines at most beside the updates, with all of it on hover.
         m.set_wrap(true);
-        m.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        m.set_lines(2);
         m.set_xalign(0.0);
+        m.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        m.set_tooltip_text(Some(&model));
         names.append(&m);
     }
     me.append(&names);
@@ -105,7 +107,7 @@ fn hero(page: &Page) -> Hero {
     inner.append(&caption);
     badge.set_child(Some(&inner));
     me.append(&badge);
-    let about = gtk::Button::with_label("About");
+    let about = widgets::text_button("About");
     about.add_css_class("flat");
     about.set_valign(gtk::Align::Center);
     about.connect_clicked(|_| window::navigate("about"));
@@ -141,7 +143,7 @@ fn hero(page: &Page) -> Hero {
     }
     fact(&grid, 1, "Kernel", &cmd::output(&["uname", "-r"]).unwrap_or_default());
     fact(&grid, 2, "Processor", &sysinfo::cpu_model());
-    fact(&grid, 3, "Memory", &sysinfo::bytes_text(sysinfo::memory().total));
+    fact(&grid, 3, "Memory", &sysinfo::memory_text(sysinfo::memory().total));
     fact(&grid, 4, "Hyprland", &hypr);
     let uptime = fact(&grid, 5, "Up for", &sysinfo::duration_text(sysinfo::uptime_secs()));
     g.add(&grid);
@@ -180,11 +182,8 @@ fn gauge(row: &gtk::Box, title: &str, go_to: Option<&'static str>) -> Gauge {
     cell.append(&detail);
     if let Some(id) = go_to {
         cell.add_css_class("clickable");
-        cell.set_cursor_from_name(Some("pointer"));
         cell.set_tooltip_text(Some("Open its settings"));
-        let click = gtk::GestureClick::new();
-        click.connect_released(move |_, _, _, _| window::navigate(id));
-        cell.add_controller(click);
+        widgets::opens(&cell, move || window::navigate(id));
     }
     row.append(&cell);
     Gauge { ring, value, detail }
@@ -265,7 +264,7 @@ fn activity(pv: &widgets::Preview) -> Activity {
     let (cpu_card, cpu_value) = chart_card("Processor", &[], &cpu.area);
     let cores = widgets::vbox(6);
     let fold = gtk::Revealer::builder().child(&cores).reveal_child(false).build();
-    let each = gtk::Button::with_label("Each core");
+    let each = widgets::text_button("Each core");
     each.add_css_class("flat");
     each.set_halign(gtk::Align::Start);
     let f = fold.clone();
@@ -327,7 +326,7 @@ impl Activity {
 
 /// "13.2 of 32 GB": the unit once when both share it.
 fn of_total(used: u64, total: u64) -> String {
-    let (u, t) = (sysinfo::bytes_text(used), sysinfo::bytes_text(total));
+    let (u, t) = (sysinfo::bytes_text(used), sysinfo::memory_text(total));
     match (u.rsplit_once(' '), t.rsplit_once(' ')) {
         (Some((un, uu)), Some((_, tu))) if uu == tu => format!("{un} of {t}"),
         _ => format!("{u} of {t}"),
@@ -431,7 +430,7 @@ fn storage(pv: &widgets::Preview, gauge: Gauge) {
             true,
         ));
     }
-    let disks = gtk::Button::with_label("Disks");
+    let disks = widgets::text_button("Disks");
     disks.connect_clicked(|_| crate::window::navigate("disks"));
     let head = widgets::icon_row(
         "drive-harddisk-symbolic",
@@ -563,10 +562,9 @@ fn list_block(list: &gtk::Box, title: &str, desc: &str, pkgs: &[pkgupdates::Pkg]
     content.append(&package_list(pkgs));
     if open {
         content.set_visible(true);
-        if let Some(arrow) =
-            wrap.first_child().and_then(|b| b.first_child()).and_then(|i| i.first_child()).and_downcast::<gtk::Image>()
-        {
-            arrow.set_icon_name(Some("pan-down-symbolic"));
+        // Its arrow points down while it's open.
+        if let Some(b) = wrap.first_child() {
+            b.add_css_class("open");
         }
     }
     list.append(&wrap);
@@ -575,15 +573,16 @@ fn list_block(list: &gtk::Box, title: &str, desc: &str, pkgs: &[pkgupdates::Pkg]
 thread_local! {
     /// Home's number in the sidebar: updates waiting, and what else needs you.
     static WAITING: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
-    /// Apps and developer tools waiting, which the package check doesn't list.
-    static OTHERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Apps and developer tools waiting, which the package check doesn't list: as many as
+    /// the last check found, until this one has answered.
+    static OTHERS: std::cell::Cell<usize> = std::cell::Cell::new(crate::backend::upgrades::others_waiting());
 }
 
 /// Count the apps and developer tools waiting too, and show them if that changes the number.
 fn count_others(ui: &Rc<UpdatesUi>) {
     let ui = ui.clone();
     crate::platform::updates::waiting(move |list, _| {
-        let n = list.iter().filter(|(name, kind)| matches!(*kind, "apps" | "tools") && name != "Settings").count();
+        let n = list.iter().filter(|(name, kind)| crate::backend::upgrades::is_other(name, kind)).count();
         if OTHERS.replace(n) != n {
             show_updates(&ui, &pkgupdates::cached(), false);
         }
@@ -808,7 +807,7 @@ fn quick_settings(page: &Page) {
             match p {
                 "power-saver" => ("settings-quiet-symbolic", "Quiet", "Cooler and quieter"),
                 "balanced" => ("settings-balanced-symbolic", "Balanced", "For most things"),
-                "performance" => ("settings-fast-symbolic", "Fast", "Fastest, warmest"),
+                "performance" => ("settings-fast-symbolic", "Performance", "Fastest, warmest"),
                 other => ("settings-balanced-symbolic", other, ""),
             }
         }
@@ -846,6 +845,7 @@ fn quick_settings(page: &Page) {
 pub fn build(page: &Page) {
     // The live picture on the right: gauges, activity and storage.
     let pv = page.split();
+    pv.after_controls();
     pv.head("Right now", "The last minute, updated every second while Home is open.", &[]);
     let gauges = gauges(&pv);
     let disk = gauges.disk.clone();

@@ -205,7 +205,7 @@ pub fn build(page: &Page) {
     let printers_group = page.group("Your printers");
     let holder = widgets::vbox(0);
     printers_group.add(&holder);
-    let add = gtk::Button::with_label("Add");
+    let add = widgets::text_button("Add");
     add.add_css_class("accent");
     add.connect_clicked(|_| {
         widgets::subpage("Add a printer", 560, add_group);
@@ -235,7 +235,7 @@ pub fn build(page: &Page) {
     default_dd.set_sensitive(false);
     g.add(&widgets::row("Default printer", "", Some(default_dd.upcast_ref())));
     widgets::keywords("default printer");
-    let test = gtk::Button::with_label("Print");
+    let test = widgets::text_button("Print");
     test.set_sensitive(false);
     g.add(&widgets::row("Print a test page", "", Some(test.upcast_ref())));
     widgets::keywords("test page print");
@@ -303,11 +303,11 @@ pub fn build(page: &Page) {
             }
             if printers.is_empty() {
                 add_row.set_visible(false);
-                let add = gtk::Button::with_label("Add");
+                let add = widgets::text_button("Add");
                 add.add_css_class("accent");
                 add.connect_clicked(|_| {
-        widgets::subpage("Add a printer", 560, add_group);
-    });
+                    widgets::subpage("Add a printer", 560, add_group);
+                });
                 add.set_sensitive(can_edit);
                 widgets::forget_rows(&holder);
                 while let Some(c) = holder.first_child() {
@@ -363,7 +363,7 @@ fn add_group(page: &Page) {
                         ));
                     }
                     for (name, uri) in found {
-                        let add = gtk::Button::with_label("Add");
+                        let add = widgets::text_button("Add");
                         add.add_css_class("suggested-action");
                         let (queue, u) = (queue_name(&name), uri.clone());
                         add.connect_clicked(move |b| {
@@ -541,7 +541,7 @@ fn show_printer(shown: &gtk::Box, p: &Printer, is_default: bool, can_edit: bool)
     buttons.set_row_spacing(8);
     buttons.set_max_children_per_line(3);
     buttons.add_css_class("prn-buttons");
-    let test = gtk::Button::with_label("Print a test page");
+    let test = widgets::text_button("Print a test page");
     test.add_css_class("suggested-action");
     let name = p.name.clone();
     test.connect_clicked(move |_| {
@@ -553,7 +553,7 @@ fn show_printer(shown: &gtk::Box, p: &Printer, is_default: bool, can_edit: bool)
     widgets::keywords("test page");
     buttons.append(&test);
     if can_edit {
-        let edit = gtk::Button::with_label("Edit address");
+        let edit = widgets::text_button("Edit address");
         let (name, uri) = (p.name.clone(), p.uri.clone());
         edit.connect_clicked(move |_| {
             let name = name.clone();
@@ -577,7 +577,7 @@ fn show_printer(shown: &gtk::Box, p: &Printer, is_default: bool, can_edit: bool)
     }
     if !is_default {
         let name = p.name.clone();
-        let b = gtk::Button::with_label("Make default");
+        let b = widgets::text_button("Make default");
         b.set_tooltip_text(Some("Apps print to the default printer first"));
         b.connect_clicked(move |_| {
             cmd::run_async(&["lpoptions", "-d", &name], |r| {

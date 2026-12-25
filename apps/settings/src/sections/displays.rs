@@ -46,8 +46,8 @@ pub(super) fn keep_or_revert(seconds: u32, keep: impl Fn() + 'static, revert: im
     card.append(&msg);
     let buttons = widgets::hbox(8);
     buttons.set_halign(gtk::Align::End);
-    let revert_button = gtk::Button::with_label("Go back");
-    let keep_button = gtk::Button::with_label("Keep");
+    let revert_button = widgets::text_button("Go back");
+    let keep_button = widgets::text_button("Keep");
     keep_button.add_css_class("suggested-action");
     buttons.append(&revert_button);
     buttons.append(&keep_button);
@@ -338,7 +338,6 @@ pub fn build(page: &Page) {
     }
     more(page, &monitors, &live);
     let foot = page.plain_group("");
-    foot.add(&crate::kit::group_note("Changes ask “Keep these settings?” and go back after 15 seconds."));
     foot.add(&crate::kit::cross_links(&[("Lid & sleep", "power"), ("Lock Screen", "idle"), ("Night Light", "nightlight")]));
     chooser.choose(&chosen);
 
@@ -423,7 +422,7 @@ fn desk(pv: &widgets::Preview, monitors: &Rc<Vec<Value>>, live: &[LiveMonitor], 
     let scale_now = Rc::new(Cell::new(1.0));
     let drawing = {
         let s = scale_now.clone();
-        widgets::drawing(132, move |cr, p, accent, w, h| draw_sample(cr, p, accent, w, h, s.get()))
+        widgets::drawing(132, move |cr, p, _, w, h| draw_sample(cr, p, p.accent, w, h, s.get()))
     };
     drawing.set_content_width(210);
     drawing.set_hexpand(false);
@@ -521,10 +520,7 @@ fn draw_sample(cr: &gtk::cairo::Context, p: &sketch::Pal, accent: sketch::Rgb, w
 /// while another display is plugged in.
 fn screens_mode(monitors: &[Value]) -> Option<gtk::Box> {
     let physical_count = monitors.iter().filter(|m| !text(m, "name").starts_with("HEADLESS-")).count();
-    if !laptop_tools()
-        || !cmd::present("omarchy-hyprland-monitor-internal-mirror")
-        || physical_count < 2
-    {
+    if !laptop_tools() || !cmd::present("omarchy-hyprland-monitor-internal-mirror") || physical_count < 2 {
         return None;
     }
     let current = if flag("internal-monitor-mirror") {
@@ -893,7 +889,7 @@ fn shell_switch(g: &widgets::Group, this: Option<&LiveMonitor>) {
             Some(sw.upcast_ref()),
         ));
         widgets::keywords("desktop on this display bar dock widgets shell screen projector tv");
-        }
+    }
 }
 
 /// "2880x1800@120.00Hz" → (2880, 1800, 120.0).
@@ -1061,11 +1057,7 @@ fn laptop_screen(page: &Page, monitors: &[Value]) {
         "Connect another display before switching off the built-in screen."
     };
     let (r, switch) = widgets::switch_row("Built-in screen", desc, !off, move |on| {
-        run(if on {
-            &["omarchy-hyprland-monitor-internal", "on"]
-        } else {
-            &["omarchy-hyprland-monitor-internal", "off"]
-        });
+        run(if on { &["omarchy-hyprland-monitor-internal", "on"] } else { &["omarchy-hyprland-monitor-internal", "off"] });
     });
     switch.set_sensitive(can_toggle);
     g.add(&r);
@@ -1090,9 +1082,7 @@ fn laptop_screen(page: &Page, monitors: &[Value]) {
         "Recover the built-in screen",
         "Use this if the laptop screen stays dark after unplugging a monitor.",
         "Recover",
-        move |_| {
-            run(&["omarchy-hyprland-monitor-internal", "recover"])
-        },
+        move |_| run(&["omarchy-hyprland-monitor-internal", "recover"]),
     );
     widgets::keywords("black dark blank fix");
     g.add(&r);
@@ -1134,7 +1124,7 @@ fn remembered(page: &Page, live: &[LiveMonitor]) {
         let k = key.clone();
         let (r, _) = widgets::switch_row("Use this display", "", !m.disabled, move |on| offline(&k, move |m| m.disabled = !on));
         body.append(&r);
-        let forget = gtk::Button::with_label("Forget this display");
+        let forget = widgets::text_button("Forget this display");
         forget.set_halign(gtk::Align::Start);
         let label = m.label.clone().unwrap_or_else(|| key.clone());
         let k = key.clone();
@@ -1186,12 +1176,7 @@ fn not_applied(saved: &Monitor, live: &Value) -> Option<String> {
             out.push(format!("{} instead of {}", have.replace('x', " × "), size.replace('x', " × ")));
         }
     }
-    (!out.is_empty()).then(|| {
-        format!(
-            "Not applied: {}.",
-            out.join(", and ")
-        )
-    })
+    (!out.is_empty()).then(|| format!("Not applied: {}.", out.join(", and ")))
 }
 
 /// Change a display that isn't connected: saved for when it is (nothing to try now).

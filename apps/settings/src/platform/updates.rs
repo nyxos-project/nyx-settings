@@ -251,7 +251,7 @@ fn update_button(list: Vec<Target>, request: &str) -> gtk::Button {
             update(list.clone(), &request);
         });
     }
-    let b = gtk::Button::with_label("Update");
+    let b = widgets::text_button("Update");
     b.connect_clicked(move |_| update(list.clone(), &request));
     b
 }
@@ -429,14 +429,14 @@ fn fill_timeline(rows: &gtk::Box, list: Result<Vec<Snapshot>, String>) {
 pub fn page(page: &Page) {
     let checked: Checked = Rc::default();
     let config = upgrades::config();
-    if let (false, Some(notice)) = super::system_notice("updates", "Listing and deleting snapshots") {
+    if let (_, Some(notice)) = super::system_notice("updates", "Listing and deleting snapshots") {
         page.body.append(&notice);
     }
 
     // The picture: the running system, what an update makes of it, and the snapshots.
     let pv = page.split();
     let column = pages::preview_column(&pv);
-    let create = gtk::Button::with_label("Create snapshot");
+    let create = widgets::text_button("Create snapshot");
     create.set_tooltip_text(Some("Save the system as it is now, in a terminal that asks for your password"));
     create.connect_clicked(|_| snapshots::create());
     let (head, _, _) = pages::preview_head(
@@ -476,16 +476,13 @@ pub fn page(page: &Page) {
             "tools" => "Developer tools",
             _ => title,
         };
-        let b = gtk::Button::with_label("Check");
+        let b = widgets::text_button("Check");
         b.set_sensitive(false);
         let r = widgets::row(short, "Checking…", Some(b.upcast_ref()));
         r.set_tooltip_text(Some(what));
         r.add_css_class("nav-row");
-        r.set_cursor_from_name(Some("pointer"));
-        let click = gtk::GestureClick::new();
         let c = checked.clone();
-        click.connect_released(move |_, _, _, _| kind_page(kind, title, what, c.clone()));
-        r.add_controller(click);
+        widgets::opens(&r, move || kind_page(kind, title, what, c.clone()));
         widgets::keywords("update upgrade check install firmware apps tools system packages pacman aur flatpak mise uv");
         let summary = pages::description_of(r.upcast_ref()).unwrap_or_else(|| gtk::Label::new(None));
         g.add(&r);
@@ -513,16 +510,17 @@ pub fn page(page: &Page) {
     g.add(&r);
 
     // Everything at once, when it was checked, and the settings.
+    let kinds_group = g;
     let g = page.group("More");
-    let everything = gtk::Button::with_label("Update");
+    let everything = widgets::text_button("Update");
     everything.set_sensitive(!busy());
     everything.connect_clicked(|_| update_kind(None));
     let r = widgets::row("Update everything", "Checking for updates…", Some(everything.upcast_ref()));
     let title = pages::description_of(r.upcast_ref()).unwrap_or_else(|| gtk::Label::new(None));
     widgets::keywords("update upgrade everything omarchy-update");
     g.add(&r);
-    let mark = gtk::Image::from_icon_name("emblem-synchronizing-symbolic");
-    let check = gtk::Button::with_label("Check now");
+    let mark = gtk::Image::from_icon_name("dialog-warning-symbolic");
+    let check = widgets::text_button("Check now");
     check.set_sensitive(false);
     check.connect_clicked(|b| {
         b.set_sensitive(false);
@@ -565,12 +563,8 @@ pub fn page(page: &Page) {
             } else {
                 when
             });
-            mark.set_visible(true);
-            mark.set_icon_name(Some(if s.offline || !s.notes.is_empty() {
-                "dialog-warning-symbolic"
-            } else {
-                "emblem-ok-symbolic"
-            }));
+            // Only a check that fell short needs a mark.
+            mark.set_visible(s.offline || !s.notes.is_empty());
             let mut waiting = 0;
             for &(kind, title, ref summary, ref button) in &kinds {
                 let policy = config.policy(kind);
@@ -596,6 +590,13 @@ pub fn page(page: &Page) {
                         window::rebuild("updates");
                     });
                 }
+            }
+            let extensions = crate::backend::updates::cached().extensions.len();
+            if extensions > 0 {
+                waiting += extensions;
+                kinds_group.add(
+                    &widgets::nav_row(None, "Extensions", &format!("{extensions} waiting"), "", || window::navigate("about")).0,
+                );
             }
             let restart = s.targets.iter().any(|t| t.available.is_some() && t.restart);
             let after = if waiting > 0 && restart { " · a restart after" } else { "" };
@@ -662,17 +663,11 @@ fn target_row(t: &Target) -> gtk::Box {
 }
 
 pub(super) fn short_date(secs: i64) -> String {
-    gtk::glib::DateTime::from_unix_local(secs)
-        .and_then(|d| d.format("%e %b, %H:%M"))
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
+    gtk::glib::DateTime::from_unix_local(secs).map(|d| crate::units::clock(&d, "%-d %b, {}")).unwrap_or_default()
 }
 
 fn date(secs: i64) -> String {
-    gtk::glib::DateTime::from_unix_local(secs)
-        .and_then(|d| d.format("%e %b %Y, %H:%M"))
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
+    gtk::glib::DateTime::from_unix_local(secs).map(|d| crate::units::clock(&d, "%-d %b %Y, {}")).unwrap_or_default()
 }
 
 /// One update in the history, as a row; its packages on hover.
@@ -714,7 +709,9 @@ pub fn waiting(done: impl FnOnce(Vec<(String, &'static str)>, i64) + 'static) {
     cmd::background(
         || upgrades::check(false),
         move |s| {
-            let list = s.targets.iter().filter(|t| t.available.is_some()).map(|t| (t.name.clone(), t.kind)).collect();
+            let mut list: Vec<(String, &'static str)> =
+                s.targets.iter().filter(|t| t.available.is_some()).map(|t| (t.name.clone(), t.kind)).collect();
+            list.extend(crate::backend::updates::cached().extensions.iter().map(|e| (e.to_string(), "extension")));
             done(list, s.checked);
         },
     );

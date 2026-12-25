@@ -227,6 +227,7 @@ window.settings-window button.ks-chip:checked {
 
 .ks-chips {
   margin-top: -4px;
+  margin-bottom: 10px;
 }
 
 .ks-list-head {
@@ -407,7 +408,7 @@ window.settings-window .wp-tray menubutton.wp-chip > button {
 }
 
 .wp-drop-hint {
-  color: alpha(white, 0.6);
+  color: @theme_text;
   font-size: 0.846em;
 }
 

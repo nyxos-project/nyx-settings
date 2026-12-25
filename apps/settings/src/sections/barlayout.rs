@@ -476,7 +476,7 @@ fn clear_drop_marks(w: &gtk::Widget) {
 }
 
 fn flat(label: &str) -> gtk::Button {
-    let b = gtk::Button::with_label(label);
+    let b = widgets::text_button(label);
     b.add_css_class("flat");
     if let Some(l) = b.child().and_downcast::<gtk::Label>() {
         l.set_xalign(0.0);

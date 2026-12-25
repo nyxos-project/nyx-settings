@@ -64,8 +64,8 @@ window.settings-window button.dk-edge {
 }
 
 window.settings-window button.dk-edge:checked {
-  background: alpha(currentColor, 0.14);
-  box-shadow: inset 0 0 0 1.5px currentColor;
+  background: alpha(@theme_accent, 0.14);
+  box-shadow: inset 0 0 0 1.5px @theme_accent;
 }
 
 .dk-tiles {
@@ -118,8 +118,8 @@ window.settings-window button.dk-anim {
 }
 
 window.settings-window button.dk-anim:checked {
-  background: alpha(currentColor, 0.13);
-  box-shadow: inset 0 0 0 1.5px currentColor;
+  background: alpha(@theme_accent, 0.13);
+  box-shadow: inset 0 0 0 1.5px @theme_accent;
 }
 
 .dk-anim-name {
@@ -559,8 +559,8 @@ window.settings-window .ccp-slider.ccp-teal scale > trough > highlight { backgro
 .cc-status {
   padding: 4px 8px;
   border-radius: 7px;
-  box-shadow: inset 0 0 0 1.5px currentColor;
-  background: alpha(currentColor, 0.1);
+  box-shadow: inset 0 0 0 1.5px @theme_accent;
+  background: alpha(@theme_accent, 0.1);
 }
 
 .cc-status image {
@@ -631,8 +631,8 @@ window.settings-window .ccp-slider.ccp-teal scale > trough > highlight { backgro
 }
 
 .nt-chip.on {
-  background: alpha(currentColor, 0.16);
-  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.6);
+  background: alpha(@theme_accent, 0.16);
+  box-shadow: inset 0 0 0 1px alpha(@theme_accent, 0.6);
 }
 
 .nt-chip-text {
@@ -694,8 +694,8 @@ window.settings-window .ccp-slider.ccp-teal scale > trough > highlight { backgro
 
 .sw-thumb.on,
 .sw-app.on {
-  background: alpha(currentColor, 0.16);
-  box-shadow: inset 0 0 0 1.5px currentColor;
+  background: alpha(@theme_accent, 0.16);
+  box-shadow: inset 0 0 0 1.5px @theme_accent;
 }
 
 .sw-app {
@@ -821,11 +821,11 @@ window.settings-window button.ws-link {
 }
 
 .ws-chip.always {
-  background: alpha(currentColor, 0.28);
+  background: alpha(@theme_accent, 0.28);
 }
 
 .ws-chip.cur {
-  box-shadow: inset 0 0 0 1.5px currentColor;
+  box-shadow: inset 0 0 0 1.5px @theme_accent;
 }
 
 .ws-chip image {

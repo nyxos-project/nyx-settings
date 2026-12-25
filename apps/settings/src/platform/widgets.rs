@@ -43,6 +43,7 @@ pub fn mark_system(row: &gtk::Box) {
 /// parts mustn't hold the window wider than the page's narrow layout needs, or the page
 /// never gets narrow enough to put the preview above the controls.
 pub(crate) fn shrinkable(w: &impl IsA<gtk::Widget>) -> Shrink {
+    w.add_css_class("shrinks");
     let s: Shrink = gtk::glib::Object::new();
     s.set_overflow(gtk::Overflow::Hidden);
     w.set_parent(&s);

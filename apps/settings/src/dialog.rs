@@ -116,8 +116,8 @@ pub fn ask_window(
     card.append(&error);
     let buttons = widgets::hbox(8);
     buttons.set_halign(gtk::Align::End);
-    let cancel = gtk::Button::with_label("Cancel");
-    let go = gtk::Button::with_label(ok);
+    let cancel = widgets::text_button("Cancel");
+    let go = widgets::text_button(ok);
     go.add_css_class("suggested-action");
     buttons.append(&cancel);
     buttons.append(&go);

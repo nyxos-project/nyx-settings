@@ -1,13 +1,21 @@
-/* Generated: each text button's glyph (widgets::glyph_for), drawn before its label in
- * the button's colour (the accent; red on a danger button) over the satin fill, as the
- * mockup's buttons have. Regenerate with the list of glyph names when one is added. */
+/* Each text button's glyph (widgets::glyph_for), before its label: in the accent over the
+ * satin fill (red on a danger button), or in the label's own colour on a flat button. */
 
 window.settings-window button.text-button.glyph:not(.flat):not(.segment):not(.page-tab) {
   padding-left: 32px;
+  background-image: var(--glyph), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07));
   background-repeat: no-repeat;
   background-position: 12px center, center;
   background-size: 14px 14px, cover;
   color: @theme_accent;
+}
+
+window.settings-window button.text-button.glyph:not(.flat):not(.segment):not(.page-tab):hover {
+  background-image: var(--glyph), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09));
+}
+
+window.settings-window button.text-button.glyph:not(.flat):not(.segment):not(.page-tab):active {
+  background-image: var(--glyph), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12));
 }
 
 window.settings-window button.text-button.glyph.destructive-action:not(.flat) {
@@ -22,142 +30,59 @@ window.settings-window button.text-button.glyph.destructive-action:not(.flat) > 
   color: @theme_danger;
 }
 
-window.settings-window button.text-button.glyph.glyph-back:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-back-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-back:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-back-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-back:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-back-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
+window.settings-window button.text-button.glyph.flat.glyph:not(.segment):not(.page-tab) {
+  padding-left: 30px;
+  padding-right: 10px;
+  background-image: var(--glyph);
+  background-repeat: no-repeat;
+  background-position: 10px center;
+  background-size: 14px 14px;
+}
 
-window.settings-window button.text-button.glyph.glyph-bluetooth:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-bluetooth-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-bluetooth:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-bluetooth-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-bluetooth:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-bluetooth-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-browse:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-browse-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-browse:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-browse-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-browse:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-browse-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-change:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-change-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-change:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-change-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-change:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-change-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-check:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-check-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-check:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-check-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-check:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-check-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-choose:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-choose-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-choose:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-choose-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-choose:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-choose-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-connect:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-connect-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-connect:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-connect-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-connect:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-connect-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-delete:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-delete-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-delete:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-delete-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-delete:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-delete-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-disconnect:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-disconnect-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-disconnect:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-disconnect-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-disconnect:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-disconnect-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-dot:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-dot-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-dot:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-dot-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-dot:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-dot-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-download:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-download-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-download:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-download-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-download:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-download-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-edit:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-edit-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-edit:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-edit-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-edit:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-edit-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-eject:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-eject-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-eject:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-eject-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-eject:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-eject-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-external:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-external-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-external:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-external-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-external:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-external-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-folder:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-folder-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-folder:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-folder-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-folder:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-folder-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-install:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-install-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-install:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-install-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-install:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-install-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-join:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-join-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-join:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-join-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-join:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-join-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-link:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-link-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-link:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-link-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-link:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-link-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-lock:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-lock-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-lock:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-lock-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-lock:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-lock-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-manage:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-manage-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-manage:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-manage-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-manage:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-manage-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-open:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-open-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-open:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-open-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-open:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-open-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-pair:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-pair-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-pair:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-pair-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-pair:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-pair-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-plus:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-plus-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-plus:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-plus-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-plus:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-plus-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-power:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-power-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-power:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-power-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-power:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-power-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-refresh:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-refresh-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-refresh:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-refresh-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-refresh:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-refresh-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-remove:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-remove-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-remove:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-remove-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-remove:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-remove-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-reply:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-reply-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-reply:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-reply-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-reply:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-reply-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-reset:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-reset-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-reset:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-reset-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-reset:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-reset-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-restart:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-restart-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-restart:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-restart-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-restart:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-restart-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-save:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-save-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-save:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-save-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-save:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-save-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-settings:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-settings-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-settings:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-settings-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-settings:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-settings-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-setup:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-setup-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-setup:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-setup-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-setup:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-setup-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-share:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-share-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-share:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-share-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-share:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-share-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-sleep:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-sleep-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-sleep:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-sleep-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-sleep:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-sleep-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
-
-window.settings-window button.text-button.glyph.glyph-trash:not(.flat):not(.segment):not(.page-tab) { background-image: -gtk-icontheme("settings-glyph-trash-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.14), mix(@theme_bg, @theme_text, 0.07)); }
-window.settings-window button.text-button.glyph.glyph-trash:not(.flat):not(.segment):not(.page-tab):hover { background-image: -gtk-icontheme("settings-glyph-trash-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.18), mix(@theme_bg, @theme_text, 0.09)); }
-window.settings-window button.text-button.glyph.glyph-trash:not(.flat):not(.segment):not(.page-tab):active { background-image: -gtk-icontheme("settings-glyph-trash-symbolic"), linear-gradient(180deg, mix(@theme_bg, @theme_text, 0.08), mix(@theme_bg, @theme_text, 0.12)); }
+button.glyph-back { --glyph: -gtk-icontheme("settings-glyph-back-symbolic"); }
+button.glyph-bluetooth { --glyph: -gtk-icontheme("settings-glyph-bluetooth-symbolic"); }
+button.glyph-browse { --glyph: -gtk-icontheme("settings-glyph-browse-symbolic"); }
+button.glyph-camera { --glyph: -gtk-icontheme("settings-glyph-camera-symbolic"); }
+button.glyph-change { --glyph: -gtk-icontheme("settings-glyph-change-symbolic"); }
+button.glyph-charge { --glyph: -gtk-icontheme("settings-glyph-charge-symbolic"); }
+button.glyph-check { --glyph: -gtk-icontheme("settings-glyph-check-symbolic"); }
+button.glyph-choose { --glyph: -gtk-icontheme("settings-glyph-choose-symbolic"); }
+button.glyph-clock { --glyph: -gtk-icontheme("settings-glyph-clock-symbolic"); }
+button.glyph-connect { --glyph: -gtk-icontheme("settings-glyph-connect-symbolic"); }
+button.glyph-copy { --glyph: -gtk-icontheme("settings-glyph-copy-symbolic"); }
+button.glyph-delete { --glyph: -gtk-icontheme("settings-glyph-delete-symbolic"); }
+button.glyph-disconnect { --glyph: -gtk-icontheme("settings-glyph-disconnect-symbolic"); }
+button.glyph-download { --glyph: -gtk-icontheme("settings-glyph-download-symbolic"); }
+button.glyph-edit { --glyph: -gtk-icontheme("settings-glyph-edit-symbolic"); }
+button.glyph-eject { --glyph: -gtk-icontheme("settings-glyph-eject-symbolic"); }
+button.glyph-external { --glyph: -gtk-icontheme("settings-glyph-external-symbolic"); }
+button.glyph-folder { --glyph: -gtk-icontheme("settings-glyph-folder-symbolic"); }
+button.glyph-go { --glyph: -gtk-icontheme("settings-glyph-go-symbolic"); }
+button.glyph-info { --glyph: -gtk-icontheme("settings-glyph-info-symbolic"); }
+button.glyph-install { --glyph: -gtk-icontheme("settings-glyph-install-symbolic"); }
+button.glyph-join { --glyph: -gtk-icontheme("settings-glyph-join-symbolic"); }
+button.glyph-key { --glyph: -gtk-icontheme("settings-glyph-key-symbolic"); }
+button.glyph-keyboard { --glyph: -gtk-icontheme("settings-glyph-keyboard-symbolic"); }
+button.glyph-link { --glyph: -gtk-icontheme("settings-glyph-link-symbolic"); }
+button.glyph-lock { --glyph: -gtk-icontheme("settings-glyph-lock-symbolic"); }
+button.glyph-logout { --glyph: -gtk-icontheme("settings-glyph-logout-symbolic"); }
+button.glyph-manage { --glyph: -gtk-icontheme("settings-glyph-manage-symbolic"); }
+button.glyph-open { --glyph: -gtk-icontheme("settings-glyph-open-symbolic"); }
+button.glyph-pair { --glyph: -gtk-icontheme("settings-glyph-pair-symbolic"); }
+button.glyph-play { --glyph: -gtk-icontheme("settings-glyph-play-symbolic"); }
+button.glyph-plus { --glyph: -gtk-icontheme("settings-glyph-plus-symbolic"); }
+button.glyph-power { --glyph: -gtk-icontheme("settings-glyph-power-symbolic"); }
+button.glyph-refresh { --glyph: -gtk-icontheme("settings-glyph-refresh-symbolic"); }
+button.glyph-remove { --glyph: -gtk-icontheme("settings-glyph-remove-symbolic"); }
+button.glyph-reply { --glyph: -gtk-icontheme("settings-glyph-reply-symbolic"); }
+button.glyph-reset { --glyph: -gtk-icontheme("settings-glyph-reset-symbolic"); }
+button.glyph-restart { --glyph: -gtk-icontheme("settings-glyph-restart-symbolic"); }
+button.glyph-save { --glyph: -gtk-icontheme("settings-glyph-save-symbolic"); }
+button.glyph-search { --glyph: -gtk-icontheme("settings-glyph-search-symbolic"); }
+button.glyph-settings { --glyph: -gtk-icontheme("settings-glyph-settings-symbolic"); }
+button.glyph-setup { --glyph: -gtk-icontheme("settings-glyph-setup-symbolic"); }
+button.glyph-share { --glyph: -gtk-icontheme("settings-glyph-share-symbolic"); }
+button.glyph-show { --glyph: -gtk-icontheme("settings-glyph-show-symbolic"); }
+button.glyph-sleep { --glyph: -gtk-icontheme("settings-glyph-sleep-symbolic"); }
+button.glyph-stop { --glyph: -gtk-icontheme("settings-glyph-stop-symbolic"); }
+button.glyph-trash { --glyph: -gtk-icontheme("settings-glyph-trash-symbolic"); }

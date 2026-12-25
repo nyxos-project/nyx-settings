@@ -25,6 +25,10 @@ pub fn helper_installed() -> bool {
 /// `snapper list` as JSON. Blocking: call it from `cmd::background`.
 pub fn snapshots_json() -> Result<String> {
     if !Path::new(SNAPSHOTS).is_file() {
+        // Installed by an older Settings, it's there but can't list them yet.
+        if helper_installed() {
+            bail!("the system helper needs updating");
+        }
         bail!("the system helper isn't set up");
     }
     pkexec(SNAPSHOTS, &[], None)

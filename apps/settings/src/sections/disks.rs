@@ -313,8 +313,8 @@ pub(super) fn form(
     card.append(&error);
     let buttons = widgets::hbox(8);
     buttons.set_halign(gtk::Align::End);
-    let cancel = gtk::Button::with_label("Cancel");
-    let go = gtk::Button::with_label(ok);
+    let cancel = widgets::text_button("Cancel");
+    let go = widgets::text_button(ok);
     go.add_css_class(if destructive { "destructive-action" } else { "suggested-action" });
     buttons.append(&cancel);
     buttons.append(&go);
@@ -767,7 +767,7 @@ fn health_dialog(d: &Drive) {
             }
         });
     }
-    let close = gtk::Button::with_label("Close");
+    let close = widgets::text_button("Close");
     close.set_halign(gtk::Align::End);
     let d2 = dialog.clone();
     close.connect_clicked(move |_| d2.close());
@@ -970,7 +970,7 @@ fn drive_preview(shown: &gtk::Box, d: &Drive) {
     text.append(&l);
     head.append(&text);
     if let Some((label, ok)) = health_line(d) {
-        let b = gtk::Button::with_label(&label);
+        let b = widgets::text_button(&label);
         b.add_css_class("flat");
         b.add_css_class(if ok { "health-good" } else { "health-bad" });
         b.add_css_class("dsk-health");
@@ -1476,7 +1476,8 @@ pub fn build(page: &Page) {
         choose(&chosen);
     }
     super::cleanup::build(page);
-    page.plain_group("").add(&crate::kit::group_note("Changes ask for your password once, then it's remembered for a few minutes."));
+    page.plain_group("")
+        .add(&crate::kit::group_note("Changes ask for your password once, then it's remembered for a few minutes."));
     widgets::keywords("password permission polkit remember users");
 }
 

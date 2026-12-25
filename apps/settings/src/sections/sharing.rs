@@ -553,7 +553,7 @@ fn when(t: i64) -> String {
     } else if secs < 3600 {
         format!("{} min ago", secs / 60)
     } else if then.ymd() == now.ymd() {
-        then.format("%H:%M").map(|s| s.to_string()).unwrap_or_default()
+        crate::units::clock(&then, "{}")
     } else {
         then.format("%b %-d").map(|s| s.to_string()).unwrap_or_default()
     }
@@ -593,7 +593,7 @@ fn fill_transfers(rows: &gtk::Box, jobs: &[Job]) {
         match j.state {
             JobState::Queued | JobState::Running => {
                 let id = j.id.clone();
-                let b = gtk::Button::with_label("Cancel");
+                let b = widgets::text_button("Cancel");
                 b.add_css_class("flat");
                 b.connect_clicked(move |_| {
                     let id = id.clone();
@@ -603,7 +603,7 @@ fn fill_transfers(rows: &gtk::Box, jobs: &[Job]) {
             }
             JobState::Failed if j.retryable => {
                 let id = j.id.clone();
-                let b = gtk::Button::with_label("Retry");
+                let b = widgets::text_button("Retry");
                 b.connect_clicked(move |_| {
                     let id = id.clone();
                     act(move |c| c.retry(&id).map(|_| ()));
@@ -833,7 +833,7 @@ fn fill_nas(rows: &gtk::Box, list: &[NasInfo]) {
             notes.push("Skips files already there".into());
         }
         let controls = widgets::hbox(6);
-        let test = gtk::Button::with_label("Test");
+        let test = widgets::text_button("Test");
         test.set_valign(gtk::Align::Center);
         let id = n.id.clone();
         test.connect_clicked(move |b| {

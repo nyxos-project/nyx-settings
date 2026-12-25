@@ -653,7 +653,7 @@ fn details(l: &Launcher) -> gtk::Box {
         },
         Some(icon_end.upcast_ref()),
     ));
-    let (r, _) = widgets::nav_row(None, "Shortcut", "Open it with a key combination, on Keyboard Shortcuts", "", || {
+    let (r, _) = widgets::nav_row(None, "Shortcut", "Open it with a key combination, on Shortcuts", "", || {
         window::navigate("keybindings")
     });
     card.append(&r);
@@ -904,7 +904,7 @@ fn search(results: &gtk::Box, query: &str) {
             card.set_overflow(gtk::Overflow::Hidden);
             for n in &names {
                 let on = installed.contains(*n);
-                let b = gtk::Button::with_label(if on { "Remove…" } else { "Install…" });
+                let b = widgets::text_button(if on { "Remove…" } else { "Install…" });
                 let name = n.to_string();
                 b.connect_clicked(move |_| {
                     let q = cmd::shell_quote(&name);
@@ -1112,7 +1112,7 @@ fn installers(page: &Page, installed: &Installed) {
             .iter()
             .filter_map(|item| {
                 let (on, action) = item_button_kind(item, installed)?;
-                let b = gtk::Button::with_label(if on { "Remove…" } else { "Install" });
+                let b = widgets::text_button(if on { "Remove…" } else { "Install" });
                 b.connect_clicked(move |_| match &action {
                     Action::Script(s) => terminal(s),
                     Action::RemovePackages(c) => terminal(c),
@@ -1131,7 +1131,7 @@ fn installers(page: &Page, installed: &Installed) {
     let controls = widgets::hbox(8);
     for (script, label) in [("omarchy-install-preinstalls", "Install…"), ("omarchy-remove-preinstalls", "Remove…")] {
         if cmd::present(script) {
-            let b = gtk::Button::with_label(label);
+            let b = widgets::text_button(label);
             b.connect_clicked(move |_| terminal(script));
             controls.append(&b);
         }
@@ -1235,7 +1235,7 @@ fn maintenance(page: &Page) {
     for (script, title, desc, _) in tools {
         let script = *script;
         let end = widgets::hbox(10);
-        let b = gtk::Button::with_label("Run…");
+        let b = widgets::text_button("Run…");
         b.connect_clicked(move |_| terminal(script));
         if script == "omarchy-update-orphan-pkgs" {
             // What it would take off right now.

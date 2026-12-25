@@ -462,10 +462,7 @@ fn connections(page: &Page) {
 /// A whole row that opens something.
 fn clickable(row: &gtk::Box, f: impl Fn() + 'static) {
     row.add_css_class("cn-click");
-    row.set_cursor_from_name(Some("pointer"));
-    let click = gtk::GestureClick::new();
-    click.connect_released(move |_, _, _, _| f());
-    row.add_controller(click);
+    widgets::opens(row, f);
 }
 
 // ----- On the way out: VPN, DNS, Tailscale -----
@@ -494,7 +491,7 @@ fn tiled(r: gtk::Box, icon: &str) -> gtk::Box {
 }
 
 /// A switch for the VPN the Control Center uses: NordVPN's app, or a NetworkManager tunnel.
-fn vpn_row(g: &widgets::Group) {
+pub(super) fn vpn_row(g: &widgets::Group) {
     let active = active_vpn();
     let (nm, chosen) = if cmd::present("nmcli") { crate::sections::vpn_accounts::nm_connections() } else { (Vec::new(), None) };
     let nord = cmd::present("nordvpn");
@@ -505,18 +502,19 @@ fn vpn_row(g: &widgets::Group) {
             nm.iter().find(|(_, u)| u == uuid).map(|(n, u)| (n.clone(), Some(u.clone())))
         }
         Some("nord") if nord => Some(("NordVPN".into(), None)),
+        Some("express") if cmd::present("expressvpnctl") || cmd::present("expressvpn") => Some(("ExpressVPN".into(), None)),
+        Some("mullvad") if cmd::present("mullvad") => Some(("Mullvad".into(), None)),
         _ => None,
     }
     .or_else(|| nord.then(|| ("NordVPN".to_string(), None)))
-    .or_else(|| nm.first().map(|(n, u)| (n.clone(), Some(u.clone()))));
+    .or_else(|| nm.first().map(|(n, u)| (n.clone(), Some(u.clone()))))
+    .or_else(|| cmd::present("mullvad").then(|| ("Mullvad".to_string(), None)))
+    .or_else(|| (cmd::present("expressvpnctl") || cmd::present("expressvpn")).then(|| ("ExpressVPN".to_string(), None)));
     let Some((name, uuid)) = target else {
         if active.is_none() {
             let end = widgets::hbox(0);
             end.append(&widgets::label("None set up", "row-value"));
-            let r = tiled(
-                widgets::row("VPN", "Add one under VPN services below.", Some(end.upcast_ref())),
-                "changes-prevent-symbolic",
-            );
+            let r = tiled(widgets::row("VPN", "Add one on the VPN page.", Some(end.upcast_ref())), "changes-prevent-symbolic");
             widgets::keywords("vpn nordvpn wireguard openvpn tunnel");
             g.add(&r);
         }
@@ -524,6 +522,13 @@ fn vpn_row(g: &widgets::Group) {
     };
     let on = active.is_some();
     let desc = active.clone().unwrap_or_else(|| format!("Off · {name}"));
+    // The app whose tunnel it is, for one that isn't NetworkManager's.
+    let program = match name.as_str() {
+        "Mullvad" => "mullvad",
+        "ExpressVPN" if cmd::present("expressvpnctl") => "expressvpnctl",
+        "ExpressVPN" => "expressvpn",
+        _ => "nordvpn",
+    };
     let (r, sw) = widgets::switch_row("VPN", &gtk::glib::markup_escape_text(&desc), on, move |now| {
         if now == on {
             return;
@@ -531,8 +536,8 @@ fn vpn_row(g: &widgets::Group) {
         let args: Vec<String> = match (&uuid, now) {
             (Some(u), true) => vec!["nmcli".into(), "connection".into(), "up".into(), "uuid".into(), u.clone()],
             (Some(u), false) => vec!["nmcli".into(), "connection".into(), "down".into(), "uuid".into(), u.clone()],
-            (None, true) => vec!["nordvpn".into(), "connect".into()],
-            (None, false) => vec!["nordvpn".into(), "disconnect".into()],
+            (None, true) => vec![program.into(), "connect".into()],
+            (None, false) => vec![program.into(), "disconnect".into()],
         };
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         cmd::run_async(&args, move |r| {
@@ -540,7 +545,8 @@ fn vpn_row(g: &widgets::Group) {
                 Ok(_) => window::toast(if now { "VPN connected" } else { "VPN disconnected" }),
                 Err(e) => window::toast(&format!("{e}")),
             }
-            window::rebuild("network");
+            window::rebuild_if_built("network");
+            window::rebuild_if_built("network-vpn");
         });
     });
     if cmd::present("nyx-control-center") {
@@ -795,7 +801,7 @@ fn wifi_tools(page: &Page) {
         let controls = widgets::hbox(8);
         for (cmdname, label) in [("omarchy-restart-wifi", "Restart Wi-Fi"), ("omarchy-restart-bluetooth", "Restart Bluetooth")] {
             if cmd::present(cmdname) {
-                let b = gtk::Button::with_label(label);
+                let b = widgets::text_button(label);
                 b.connect_clicked(move |b| {
                     b.set_sensitive(false);
                     let b = b.clone();
@@ -892,7 +898,7 @@ fn ufw_rules(page: &Page) {
     g.note("Other computers can only reach the ports you allow here. Showing the rules asks for your password.");
     let list = widgets::vbox(0);
     list.add_css_class("rule-list");
-    let load = gtk::Button::with_label("Show rules");
+    let load = widgets::text_button("Show rules");
     load.set_halign(gtk::Align::Start);
     load.set_margin_start(14);
     load.set_margin_top(8);

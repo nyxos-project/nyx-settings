@@ -315,9 +315,9 @@ pub fn build(page: &Page) {
     let vals_slot: Rc<RefCell<Option<Vals>>> = Rc::default();
     let area = {
         let vs = vals_slot.clone();
-        widgets::drawing(300, move |cr, p, sec, w, h| {
+        widgets::drawing(300, move |cr, p, _, w, h| {
             if let Some(v) = vs.borrow().as_ref() {
-                draw_tiled(cr, p, sec, w, h, v);
+                draw_tiled(cr, p, p.accent, w, h, v);
             }
         })
     };
@@ -372,15 +372,9 @@ pub fn build(page: &Page) {
     g.add(&cards);
     // Each layout's own settings, under it while it's the one in use.
     let dwindle = widgets::vbox(0);
-    dwindle.append(&tipped(
-        hypr_switch("dwindle.smart_split", "Split toward the pointer", ""),
-        Sketch::SplitTowardCursor,
-    ));
+    dwindle.append(&tipped(hypr_switch("dwindle.smart_split", "Split toward the pointer", ""), Sketch::SplitTowardCursor));
     widgets::keywords("smart split cursor dwindle");
-    dwindle.append(&tipped(
-        hypr_switch("dwindle.preserve_split", "Keep split direction", ""),
-        Sketch::PreserveSplit,
-    ));
+    dwindle.append(&tipped(hypr_switch("dwindle.preserve_split", "Keep split direction", ""), Sketch::PreserveSplit));
     widgets::keywords("preserve split direction dwindle");
     let master = widgets::vbox(0);
     master.append(&hypr_visual_choice(
@@ -454,15 +448,9 @@ pub fn build(page: &Page) {
     picture_tip(&typing, || Sketch::Focus(number(current("input.follow_mouse").as_ref()).unwrap_or(1.0).clamp(0.0, 3.0) as u8));
     g.add(&typing);
     widgets::keywords("focus follows mouse pointer click to focus hover keys never follow");
-    g.add(&tipped(
-        hypr_switch("misc.focus_on_activate", "Apps that ask come forward", ""),
-        Sketch::FocusOnActivate,
-    ));
+    g.add(&tipped(hypr_switch("misc.focus_on_activate", "Apps that ask come forward", ""), Sketch::FocusOnActivate));
     widgets::keywords("focus on activate attention front");
-    g.add(&tipped(
-        hypr_switch("cursor.no_warps", "Keep the pointer still", ""),
-        Sketch::NoWarps,
-    ));
+    g.add(&tipped(hypr_switch("cursor.no_warps", "Keep the pointer still", ""), Sketch::NoWarps));
     widgets::keywords("no warps cursor jump pointer");
 
     let g = page.group("Workspaces");
@@ -501,10 +489,9 @@ pub fn build(page: &Page) {
     widgets::keywords(
         "window controls close button hover delay popover headerbar titlebar decorations terminal chromeless corner double click maximize minimize float tile per app own titlebar hyprbars",
     );
-    let (r, _) =
-        widgets::nav_row(Some("starred-symbolic"), "Scratchpad and habits", "", "", || {
-            open_sub("Scratchpad and small habits", workspace_rules::scratchpad_page)
-        });
+    let (r, _) = widgets::nav_row(Some("starred-symbolic"), "Scratchpad and habits", "", "", || {
+        open_sub("Scratchpad and small habits", workspace_rules::scratchpad_page)
+    });
     g.add(&r);
     widgets::keywords("scratchpad special workspace hide empty terminal swallowing swallow middle click paste");
     shell(page);
@@ -584,12 +571,13 @@ fn shell(page: &Page) {
         .ok()
         .is_some_and(|t| t.get("focus").and_then(|f| f.get("restore")).is_some());
     if yours {
-        let (r, _) = crate::widgets::button_row("Focus after panels", "Back to the default.", "Reset", |_| {
-            match shell_core::reset("focus.restore") {
-                Ok(()) => crate::window::rebuild("workspaces"),
-                Err(e) => crate::window::toast(&e),
-            }
-        });
+        let (r, _) =
+            crate::widgets::button_row("Focus after panels", "Back to the default.", "Reset", |_| {
+                match shell_core::reset("focus.restore") {
+                    Ok(()) => crate::window::rebuild("workspaces"),
+                    Err(e) => crate::window::toast(&e),
+                }
+            });
         g.add(&r);
     }
 }

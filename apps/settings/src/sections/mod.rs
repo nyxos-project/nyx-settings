@@ -93,7 +93,7 @@ pub struct Section {
 impl Section {
     pub fn run(&self, page: &Page) {
         if let Some(app) = self.missing_app() {
-            return nyx::offer(page, app, self.title);
+            return nyx::offer(page, app);
         }
         match &self.build {
             Build::Native(f) => f(page),
@@ -123,11 +123,16 @@ impl Section {
         self.visibility() != crate::capability::Visibility::Hidden
     }
 
+    /// The files behind the page that are there to open; none for an app that isn't installed.
     pub fn config_files(&self) -> Vec<PathBuf> {
-        match &self.build {
+        if self.missing_app().is_some() {
+            return Vec::new();
+        }
+        let files = match &self.build {
             Build::Native(_) => (self.files)(),
             Build::Extension(r) => r.ext.files(),
-        }
+        };
+        files.into_iter().filter(|f| f.exists()).collect()
     }
 }
 

@@ -215,7 +215,7 @@ fn show_error(st: &Shared, msg: &str) {
     clear(st);
     st.last.borrow_mut().clear();
     st.content.append(&widgets::banner(&glib::markup_escape_text(msg), true));
-    let again = gtk::Button::with_label("Try again");
+    let again = widgets::text_button("Try again");
     again.set_halign(gtk::Align::Start);
     again.set_margin_top(10);
     let s = st.clone();
@@ -412,7 +412,7 @@ fn row_widget_inner(st: &Shared, row: &Row, id: usize) -> gtk::Widget {
         Kind::Buttons => {
             let bx = widgets::hbox(6);
             for (id, label) in &row.options {
-                let b = gtk::Button::with_label(label);
+                let b = widgets::text_button(label);
                 let (send, id) = (send.clone(), id.clone());
                 b.connect_clicked(move |_| send(id.clone()));
                 bx.append(&b);
@@ -429,7 +429,7 @@ fn row_widget_inner(st: &Shared, row: &Row, id: usize) -> gtk::Widget {
         Kind::Button => {
             let label = if row.label.is_empty() { row.title.as_str() } else { row.label.as_str() };
             let b = if row.confirm.is_empty() {
-                let b = gtk::Button::with_label(label);
+                let b = widgets::text_button(label);
                 b.connect_clicked(move |_| send(String::new()));
                 b
             } else {
@@ -571,7 +571,7 @@ fn slider(st: &Shared, row: &Row, send: Rc<dyn Fn(String)>) -> gtk::Box {
         picks.set_halign(gtk::Align::End);
         line.append(&picks);
         for m in &row.marks {
-            let b = gtk::Button::with_label(&widgets::format_value(show(*m), row.digits, &unit));
+            let b = widgets::text_button(&widgets::format_value(show(*m), row.digits, &unit));
             b.add_css_class("chip");
             b.set_valign(gtk::Align::Center);
             let (scale, send, m, on_release) = (s.scale.clone(), send.clone(), *m, row.on_release);
@@ -639,7 +639,7 @@ fn curve(st: &Shared, row: &Row) -> gtk::Box {
 
     let head = widgets::hbox(10);
     let n = series.borrow().len();
-    let copy = gtk::Button::with_label("");
+    let copy = widgets::text_button("");
     let copy_label = {
         let series = series.clone();
         move |i: usize| {
@@ -663,7 +663,7 @@ fn curve(st: &Shared, row: &Row) -> gtk::Box {
     let tools = widgets::hbox(10);
     if row.presets {
         for (id, label) in [("quiet", "Quiet"), ("balanced", "Balanced"), ("max", "Maximum")] {
-            let b = gtk::Button::with_label(label);
+            let b = widgets::text_button(label);
             b.add_css_class("chip");
             b.set_tooltip_text(Some("Set the speeds to a preset shape (temperatures stay as they are)"));
             let (graph, series, selected, send_later) = (graph.clone(), series.clone(), selected.clone(), send_later.clone());

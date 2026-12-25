@@ -54,13 +54,14 @@ pub fn you_page(page: &Page) {
                     "needs_sign_in" => "Sign in again",
                     _ => "Connected",
                 };
-                card.append(&crate::kit::rich_row(label, &a.identity, state, None).0);
+                let who = if label == a.identity { "" } else { a.identity.as_str() };
+                card.append(&crate::kit::rich_row(label, who, state, None).0);
             }
         },
     );
 
     let g = page.group("");
-    let edit = gtk::Button::with_label("Edit");
+    let edit = widgets::text_button("Edit");
     edit.set_tooltip_text(Some("Your name and password, in Users"));
     edit.connect_clicked(|_| window::navigate("accounts"));
     let role = if admin { "Administrator" } else { "Standard account" };
@@ -70,7 +71,7 @@ pub fn you_page(page: &Page) {
     widgets::keywords("you profile name picture me");
     g.add(&r);
     let g = page.group("");
-    let (r, value) = widgets::nav_row(None, "Sign-in & Security", "Face, fingerprint, keys", "", || window::navigate("sign-in"));
+    let (r, value) = widgets::nav_row(None, "Sign-in", "Face, fingerprint, keys", "", || window::navigate("sign-in"));
     widgets::keywords("biometrics face fingerprint security key");
     g.add(&r);
     sign_in::summary(move |text| {
@@ -78,7 +79,7 @@ pub fn you_page(page: &Page) {
         value.set_text(&short);
         value.set_tooltip_text(Some(&text));
     });
-    let change = gtk::Button::with_label("Change");
+    let change = widgets::text_button("Change");
     change.connect_clicked(|_| window::navigate("accounts"));
     g.add(&widgets::row("Password", "", Some(change.upcast_ref())));
     widgets::keywords("password change");

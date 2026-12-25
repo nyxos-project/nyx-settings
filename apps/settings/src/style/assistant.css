@@ -17,7 +17,7 @@
 
 .asst-chip.asst-wait {
   background: alpha(@theme_warning, 0.16);
-  color: @theme_warning;
+  color: @warning_text;
   font-weight: 600;
 }
 
@@ -243,7 +243,7 @@ window.settings-window button.asst-task.asst-picked {
 
 .asst-mark.asst-part {
   background: alpha(@theme_warning, 0.15);
-  color: @theme_warning;
+  color: @warning_text;
 }
 
 .asst-mark.asst-failed {
@@ -264,7 +264,7 @@ window.settings-window button.asst-task.asst-picked {
 
 .asst-chip.asst-part {
   background: alpha(@theme_warning, 0.16);
-  color: @theme_warning;
+  color: @warning_text;
   font-weight: 600;
 }
 

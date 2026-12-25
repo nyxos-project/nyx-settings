@@ -187,7 +187,7 @@ pub fn build(page: &Page) {
         Ok(s) => s,
         Err(e) => {
             let b = page.banner(&format!("Nyx AI Core isn't running: {e}"), true);
-            let start = gtk::Button::with_label("Start");
+            let start = widgets::text_button("Start");
             start.set_valign(gtk::Align::Center);
             start.connect_clicked(|b| {
                 b.set_sensitive(false);
@@ -397,18 +397,18 @@ pub fn build(page: &Page) {
             mods.set_orientation(if narrow { Vertical } else { Horizontal });
             apps.set_spacing(if narrow { 10 } else { 12 });
             mods.set_spacing(if narrow { 10 } else { 12 });
-            apps.set_size_request(if narrow { 150 } else { -1 }, -1);
-            mods.set_size_request(if narrow { 165 } else { -1 }, -1);
+            apps.set_size_request(if narrow { 132 } else { -1 }, -1);
+            mods.set_size_request(if narrow { 150 } else { -1 }, -1);
             for n in &app_nodes {
                 stack_node(n, !narrow);
             }
-            let width = if narrow { 240 } else { 280 };
+            let width = if narrow { 212 } else { 280 };
             cw.set(width as f64);
             core.set_size_request(width, -1);
             core.set_halign(gtk::Align::Center);
             for (e, h) in [(&ie, 52), (&oe, 44)] {
                 e.set_content_height(if narrow { 1 } else { h });
-                e.set_content_width(if narrow { 44 } else { 1 });
+                e.set_content_width(if narrow { 30 } else { 1 });
                 e.set_vexpand(narrow);
                 e.queue_draw();
             }
@@ -424,9 +424,9 @@ pub fn build(page: &Page) {
     if vram_total > 0 {
         let col = widgets::vbox(8);
         let figure = if held > 0 {
-            format!("About {} of {}", size(held), size(vram_total))
+            format!("About {} of {}", size(held), crate::backend::sysinfo::memory_text(vram_total))
         } else {
-            format!("{} · nothing loaded", size(vram_total))
+            format!("{} · nothing loaded", crate::backend::sysinfo::memory_text(vram_total))
         };
         col.append(&super::bar_head("Graphics memory", &figure));
         let parts: Vec<(f64, Option<Rgb>)> = loaded
@@ -446,7 +446,7 @@ pub fn build(page: &Page) {
         let used = ram_total.saturating_sub(ram_free);
         col.append(&super::bar_head(
             "System memory",
-            &format!("{} of {} · {} free", size(used), size(ram_total), size(ram_free)),
+            &format!("{} of {} · {} free", size(used), crate::backend::sysinfo::memory_text(ram_total), size(ram_free)),
         ));
         col.append(&super::stacked_bar(vec![(used as f64, Some(super::GRAPHITE))], ram_total as f64, 8));
         row.append(&col);
@@ -458,12 +458,17 @@ pub fn build(page: &Page) {
     let metrics = &worker["metrics"];
     let requests = metrics["requests"].as_u64().unwrap_or(0);
     let foot = if requests > 0 {
-        format!(
-            "{requests} {} since it started · first word after {:.2} s on average · {:.0} words a second",
-            if requests == 1 { "answer" } else { "answers" },
-            metrics["first_token_ms_avg"].as_u64().unwrap_or(0) as f64 / 1000.0,
-            metrics["tokens_per_second_avg"].as_f64().unwrap_or(0.0)
-        )
+        // An average it has nothing for yet (searches answer without words) stays out.
+        let mut said = vec![format!("{requests} {} since it started", if requests == 1 { "answer" } else { "answers" })];
+        let first = metrics["first_token_ms_avg"].as_f64().unwrap_or(0.0);
+        if first > 0.0 {
+            said.push(format!("first word after {:.2} s on average", first / 1000.0));
+        }
+        let speed = metrics["tokens_per_second_avg"].as_f64().unwrap_or(0.0);
+        if speed >= 0.5 {
+            said.push(format!("{speed:.0} words a second"));
+        }
+        said.join(" · ")
     } else {
         "No answers since it started.".to_string()
     };
@@ -480,7 +485,7 @@ pub fn build(page: &Page) {
 
     // ----- The controls -----
     let g = page.group("");
-    let restart = gtk::Button::with_label("Restart");
+    let restart = widgets::text_button("Restart");
     restart.set_valign(gtk::Align::Center);
     restart.connect_clicked(|b| {
         b.set_sensitive(false);
@@ -507,7 +512,7 @@ pub fn build(page: &Page) {
         if !kept.is_empty() {
             desc.push_str(&format!(" · kept loaded by {}", kept.join(", ")));
         }
-        let unload = gtk::Button::with_label("Unload");
+        let unload = widgets::text_button("Unload");
         unload.set_valign(gtk::Align::Center);
         let target = id.clone();
         unload.connect_clicked(move |b| {

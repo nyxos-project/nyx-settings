@@ -260,7 +260,7 @@ pub fn build(page: &Page) {
     label.set_valign(gtk::Align::Center);
     flow.insert(&label, -1);
     for (i, (name, values)) in PRESETS.iter().enumerate() {
-        let b = gtk::Button::with_label(name);
+        let b = widgets::text_button(name);
         b.add_css_class("chip");
         b.connect_clicked(move |_| apply_preset(values));
         flow.insert(&b, -1);
