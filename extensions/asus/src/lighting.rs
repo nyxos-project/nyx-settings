@@ -1,337 +1,364 @@
-//! The Aura Lighting page: keyboard effects and colours, when the lights are on,
-//! the Slash lightbar, AniMe Matrix, XG Mobile and drive lights.
+//! The Aura Lighting page: the keyboard, when the lights are on, the Slash lightbar,
+//! AniMe Matrix, XG Mobile and drive lights.
 
-use crate::asus::{self, AuraChoice};
-use crate::{bool_arg, cmd, num_arg, options, refresh};
-use anyhow::{Result, bail};
+use crate::aura::{self, Choice};
+use crate::bus::{ANIME, AURA, Asusd, DRIVES, Props, SLASH, XGM};
+use crate::{asusctl, bool_arg, num_arg, options, preview_supported, refresh};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-pub fn describe() -> Value {
-    let pane = std::env::var("SETTINGS_KINDS").is_ok_and(|k| k.split(' ').any(|x| x == "preview"));
+pub fn available(a: &Asusd) -> bool {
+    [AURA, SLASH, ANIME, DRIVES, XGM].iter().any(|i| a.has(i))
+}
+
+pub fn describe(a: &Asusd) -> Value {
+    let pane = preview_supported();
     let mut groups = Vec::new();
     let mut colours = Vec::new();
-    if asus::has_aura() {
-        let (group, picked) = keyboard(pane);
+    if let Some(p) = a.first(AURA) {
+        let (group, picked) = keyboard(p, pane);
         groups.push(group);
         colours = picked;
-        if let Some(g) = lighting_states() {
-            groups.push(g);
-        }
-    } else if let Some(row) = brightness_row() {
-        groups.push(json!({ "title": "Keyboard backlight", "rows": [row] }));
+        groups.extend(when_lit(a));
     }
-    if asus::has_slash() {
-        groups.push(slash());
+    if let Some(p) = a.first(SLASH) {
+        groups.push(slash(p));
     }
-    if asus::has_anime() {
-        groups.push(anime());
+    if let Some(p) = a.first(ANIME) {
+        groups.push(anime(p));
     }
-    if asus::has_xgm()
-        && let Some(on) = asus::xgm_state()
-    {
+    if let Some(p) = a.first(XGM) {
         groups.push(json!({ "title": "XG Mobile", "rows": [
-            { "kind": "switch", "key": "xgm", "title": "Light", "desc": "The light on a connected XG Mobile dock.", "value": on }
+            { "kind": "switch", "key": "xgm", "title": "Light", "icon": "display-brightness-symbolic",
+              "desc": "On a connected XG Mobile dock", "value": p.flag("XgmLedEnabled") }
         ]}));
     }
-    if asus::has_scsi() {
-        groups.push(drive_leds());
+    if let Some(p) = a.first(DRIVES) {
+        groups.push(drives(p));
     }
     if !pane {
         return json!({ "groups": groups });
     }
-    json!({ "groups": groups, "preview": preview(colours) })
+    json!({ "groups": groups, "poll": 5, "preview": preview(a, colours) })
 }
 
 /// The keyboard lit as it is now, its colours, and the lightbar.
-fn preview(colours: Vec<Value>) -> Value {
-    let c = asus::resolved(&current_choice());
-    let effect = effect_label(&c.mode);
-    let line = if c.follow_theme { format!("{effect} in the theme's colour") } else { format!("{effect} · {}", c.colour1) };
-    let mut blocks = vec![json!({ "kind": "picture", "picture": "keyboard", "accent": format!("#{}", asus::hex6(&c.colour1)) })];
+fn preview(a: &Asusd, colours: Vec<Value>) -> Value {
+    let mut blocks = Vec::new();
+    let mut line = String::new();
+    if let Some(p) = a.first(AURA) {
+        let c = aura::resolved(&aura::current(p));
+        let e = aura::by_key(&c.mode);
+        line = match (p.int("Brightness"), e.colours) {
+            (Some(0), _) => "Off".into(),
+            (_, 0) => e.label.into(),
+            _ if c.follow_theme => format!("{} in the theme's colour", e.label),
+            _ => format!("{} · {}", e.label, c.colour1),
+        };
+        blocks.push(json!({ "kind": "picture", "picture": "keyboard", "accent": c.colour1 }));
+    }
     if !colours.is_empty() {
         blocks.push(json!({ "kind": "rows", "title": "Colour", "rows": colours }));
     }
-    if asus::has_slash() {
-        let s = asus::slash();
-        let mut sub = vec![if s.enabled { asus::pretty(&s.mode) } else { "Off".to_string() }];
-        if s.enabled {
-            sub.push(format!("{}%", (s.brightness as f64 / 2.55).round()));
-            if s.battery_warning {
-                sub.push("flashes when the battery is low".into());
+    if let Some(p) = a.first(SLASH) {
+        let sub = if p.flag("Enabled") {
+            let mut parts = vec![slash_animation(p), format!("{}%", slash_percent(p))];
+            if p.flag("ShowBatteryWarning") {
+                parts.push("flashes when the battery is low".into());
             }
-        }
-        blocks.push(json!({ "kind": "list", "items": [{ "icon": "display-brightness-symbolic", "label": "Slash lightbar", "sub": sub.join(" · ") }] }));
+            parts.join(" · ")
+        } else {
+            "Off".into()
+        };
+        blocks.push(json!({ "kind": "list", "items": [{ "icon": "display-brightness-symbolic", "label": "Slash lightbar", "sub": sub }] }));
     }
-    json!({ "title": "Keyboard", "line": line, "blocks": blocks, "foot": "The keyboard's brightness keys change it too; Settings follows.", "foot_icon": "emblem-ok-symbolic" })
+    json!({ "title": "Keyboard", "line": line, "blocks": blocks,
+            "foot": "The keyboard's own keys change it too; Settings follows.", "foot_icon": "emblem-ok-symbolic" })
 }
 
 // ----- Keyboard -----
 
-fn brightness_row() -> Option<Value> {
-    let levels: Vec<String> = asus::support().brightness.iter().map(|l| l.to_lowercase()).collect();
-    if levels.is_empty() {
-        return None;
-    }
-    let current = cmd::output(&["asusctl", "leds", "get"])
-        .map(|t| t.rsplit(':').next().unwrap_or("").trim().to_lowercase())
-        .unwrap_or_default();
-    let opts: Vec<(String, String)> = levels
-        .iter()
-        .map(|l| {
-            let label = match l.as_str() {
-                "off" => "Off",
-                "low" => "Low",
-                "med" => "Medium",
-                "high" => "High",
-                other => other,
-            };
-            (l.clone(), label.to_string())
-        })
-        .collect();
-    Some(json!({
-        "kind": "segmented", "key": "brightness", "title": "Brightness", "desc": "Keys too", "icon": "keyboard-brightness-symbolic",
-        "options": options(&opts), "value": current, "keywords": "keyboard backlight brightness",
-    }))
+const LEVELS: [(&str, &str); 4] = [("off", "Off"), ("low", "Low"), ("med", "Medium"), ("high", "High")];
+
+fn level(p: &Props) -> &'static str {
+    p.int("Brightness").and_then(|b| LEVELS.get(b as usize)).map_or("", |l| l.0)
 }
 
-/// What the keyboard should show: the saved choice, else what it's doing now.
-fn current_choice() -> AuraChoice {
-    let mut c = asus::load_aura().unwrap_or_else(|| {
-        let mut c = AuraChoice::default();
-        if let Some(l) = asus::aura_state() {
-            c.mode = l.mode;
-            c.colour1 = l.colour1;
-            c.colour2 = l.colour2;
-            if ["low", "med", "high"].contains(&l.speed.as_str()) {
-                c.speed = l.speed;
-            }
-            if ["up", "down", "left", "right"].contains(&l.direction.as_str()) {
-                c.direction = l.direction;
-            }
-        }
-        c
-    });
-    let modes = asus::usable_modes(asus::support());
-    if !modes.contains(&c.mode)
-        && let Some(first) = modes.first()
-    {
-        c.mode = first.clone();
-    }
-    c
-}
-
-/// `rainbow-wave` → `Rainbow Wave`.
-fn effect_label(kebab: &str) -> String {
-    kebab.split('-').map(|w| w[..1].to_uppercase() + &w[1..]).collect::<Vec<_>>().join(" ")
+fn level_arg(value: &str) -> Result<String> {
+    let n = LEVELS.iter().position(|(id, _)| *id == value).with_context(|| format!("no brightness called {value}"))?;
+    Ok(n.to_string())
 }
 
 /// The keyboard's controls, and (with a preview pane) its colour pickers to draw there.
-fn keyboard(pane: bool) -> (Value, Vec<Value>) {
-    let modes = asus::usable_modes(asus::support());
-    let mut rows: Vec<Value> = brightness_row().into_iter().collect();
+fn keyboard(p: &Props, pane: bool) -> (Value, Vec<Value>) {
+    let mut rows = Vec::new();
     let mut colours = Vec::new();
-    if modes.is_empty() {
-        return (json!({ "title": "Keyboard", "rows": rows }), colours);
-    }
-    let c = current_choice();
-    let shown = asus::resolved(&c);
-    let p = asus::effect_params(&c.mode);
-    let effects: Vec<(String, String)> = modes.iter().map(|m| (m.clone(), effect_label(m))).collect();
-    rows.push(json!({
-        "kind": "segmented", "key": "effect", "title": "Effect", "icon": "starred-symbolic", "options": options(&effects), "value": c.mode,
-        "refresh": true, "keywords": "aura rgb lighting animation rainbow breathe static pulse effect",
-    }));
-    if p.colours >= 1 {
+    if p.has("Brightness") {
         rows.push(json!({
-            "kind": "switch", "key": "follow-theme", "title": "Follow the theme", "icon": "applications-graphics-symbolic",
-            "desc": "Takes the theme's keyboard colour", "value": c.follow_theme, "refresh": true,
+            "kind": "segmented", "key": "brightness", "title": "Brightness", "desc": "Keys too", "icon": "keyboard-brightness-symbolic",
+            "options": options(&LEVELS), "value": level(p), "keywords": "keyboard backlight brightness",
         }));
-        let mut colour = json!({
-            "kind": "colour", "key": "colour1", "title": if pane { "" } else { "Colour" }, "value": shown.colour1, "refresh": true,
-            "keywords": "colour color rgb hex",
-        });
-        if let Some(t) = asus::theme_keyboard_colour() {
-            colour["theme"] = json!({ "label": "Theme", "colour": t });
+    }
+    let effects = aura::effects(p);
+    if !effects.is_empty() {
+        let c = aura::current(p);
+        let e = aura::by_key(&c.mode);
+        let opts: Vec<(&str, &str)> = effects.iter().map(|e| (e.key, e.label)).collect();
+        rows.push(json!({
+            "kind": "segmented", "key": "effect", "title": "Effect", "icon": "starred-symbolic", "options": options(&opts),
+            "value": c.mode, "refresh": true, "keywords": "aura rgb lighting animation rainbow breathe static pulse effect",
+        }));
+        if e.colours >= 1 {
+            rows.push(json!({
+                "kind": "switch", "key": "follow-theme", "title": "Follow the theme", "icon": "applications-graphics-symbolic",
+                "desc": "Takes the theme's keyboard colour", "value": c.follow_theme, "refresh": true,
+            }));
+            let mut first = json!({
+                "kind": "colour", "key": "colour1", "title": if pane { "" } else { "Colour" }, "value": aura::resolved(&c).colour1,
+                "refresh": true, "keywords": "colour color rgb hex",
+            });
+            if let Some(t) = aura::theme_colour() {
+                first["theme"] = json!({ "label": "Theme", "colour": t });
+            }
+            if pane { colours.push(first) } else { rows.push(first) }
         }
-        if pane { colours.push(colour) } else { rows.push(colour) }
+        if e.colours >= 2 {
+            let second = json!({
+                "kind": "colour", "key": "colour2", "title": "Second colour",
+                "desc": "The effect moves between the two", "value": c.colour2,
+            });
+            if pane { colours.push(second) } else { rows.push(second) }
+        }
+        // Breathe takes a speed, but the keyboard ignores it.
+        if e.speed && e.key != "breathe" {
+            rows.push(json!({
+                "kind": "segmented", "key": "speed", "title": "Speed", "icon": "media-seek-forward-symbolic",
+                "options": options(&[("low", "Slow"), ("med", "Medium"), ("high", "Fast")]), "value": c.speed,
+            }));
+        }
+        if e.direction {
+            rows.push(json!({
+                "kind": "segmented", "key": "direction", "title": "Direction", "icon": "object-flip-horizontal-symbolic",
+                "options": options(&[("left", "←"), ("right", "→"), ("up", "↑"), ("down", "↓")]), "value": c.direction,
+            }));
+        }
     }
-    if p.colours >= 2 {
-        let second = json!({
-            "kind": "colour", "key": "colour2", "title": "Second colour",
-            "desc": "Breathing fades between the two colours.", "value": c.colour2,
-        });
-        if pane { colours.push(second) } else { rows.push(second) }
-    }
-    // Breathe needs a speed on the command line, but the keyboard ignores it.
-    if p.speed && c.mode != "breathe" {
-        rows.push(json!({
-            "kind": "segmented", "key": "speed", "title": "Speed", "icon": "media-seek-forward-symbolic",
-            "options": options(&[("low", "Slow"), ("med", "Medium"), ("high", "Fast")]), "value": c.speed,
-        }));
-    }
-    if p.direction {
-        rows.push(json!({
-            "kind": "segmented", "key": "direction", "title": "Direction", "icon": "object-flip-horizontal-symbolic",
-            "options": options(&[("left", "←"), ("right", "→"), ("up", "↑"), ("down", "↓")]), "value": c.direction,
-        }));
-    }
-    (json!({
-        "title": "Keyboard",
-        "note": "The backlight timeout is under Power &amp; Battery.",
-        "rows": rows,
-    }), colours)
+    (json!({ "title": "Keyboard", "note": "The backlight timeout is under Power &amp; Battery.", "rows": rows }), colours)
 }
 
-fn lighting_states() -> Option<Value> {
-    let entries = asus::aura_power();
-    let names = &asus::support().power_zones;
-    if entries.is_empty() {
-        return None;
+const ZONES: [&str; 7] = ["Logo", "Keyboard", "Lightbar", "Lid", "Rear glow", "Keyboard and lightbar", "Handheld"];
+
+/// `[[[zone, boot, awake, sleep, shutdown], …]]`
+fn zones(p: &Props) -> Vec<(i64, [bool; 4])> {
+    p.value("LedPower")[0]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|z| {
+            let on = |i: usize| z[i].as_bool().unwrap_or(false);
+            Some((z[0].as_i64()?, [on(1), on(2), on(3), on(4)]))
+        })
+        .collect()
+}
+
+fn when_lit(a: &Asusd) -> Option<Value> {
+    let rows: Vec<Value> = a
+        .each(AURA)
+        .flat_map(|(_, p)| zones(p))
+        .filter_map(|(zone, on)| {
+            Some(json!({
+                "kind": "chips", "key": format!("power:{zone}"), "title": ZONES.get(zone as usize)?,
+                "labels": ["Boot", "Awake", "Sleep", "Shutdown"], "value": on,
+                "keywords": "boot awake sleep shutdown power state startup",
+            }))
+        })
+        .collect();
+    (!rows.is_empty()).then(|| {
+        json!({ "title": "When the lights are on",
+                "note": "Leave <b>Sleep</b> off so the keyboard is dark while the laptop sleeps.", "rows": rows })
+    })
+}
+
+/// `(a(ubbbb))` with one zone changed, as busctl takes it.
+fn zone_arguments(all: &[(i64, [bool; 4])], zone: i64, on: [bool; 4]) -> Vec<String> {
+    let mut a = vec![all.len().to_string()];
+    for (z, was) in all {
+        a.push(z.to_string());
+        a.extend((if *z == zone { on } else { *was }).iter().map(bool::to_string));
     }
-    let mut rows = Vec::new();
-    for (i, (_zone, flags)) in entries.iter().enumerate() {
-        let name = if names.len() == entries.len() {
-            names[i].clone()
-        } else if entries.len() == 1 {
-            "Keyboard".to_string()
-        } else {
-            continue;
-        };
-        rows.push(json!({
-            "kind": "chips", "key": format!("power:{}", asus::kebab(&name)), "title": asus::pretty(&name),
-            "labels": ["Boot", "Awake", "Sleep", "Shutdown"], "value": flags,
-            "keywords": "boot awake sleep shutdown power state startup",
-        }));
-    }
-    Some(json!({
-        "title": "When the lights are on",
-        "note": "Leave <b>Sleep</b> off so the keyboard is dark while the laptop sleeps.",
-        "rows": rows,
-    }))
+    a
 }
 
 // ----- Slash -----
 
-fn slash() -> Value {
-    let s = asus::slash();
-    let mut inner = Vec::new();
-    let modes = asus::slash_modes();
-    if !modes.is_empty() {
-        let opts: Vec<(String, String)> = modes.iter().map(|m| (m.clone(), asus::pretty(m))).collect();
-        inner.push(json!({ "kind": "choice", "key": "slash-mode", "title": "Animation", "options": options(&opts), "value": s.mode }));
+const ANIMATIONS: [(i64, &str); 16] = [
+    (0x06, "Static"),
+    (0x10, "Bounce"),
+    (0x12, "Slash"),
+    (0x13, "Loading"),
+    (0x1d, "Bit Stream"),
+    (0x1a, "Transmission"),
+    (0x19, "Flow"),
+    (0x25, "Flux"),
+    (0x24, "Phantom"),
+    (0x26, "Spectrum"),
+    (0x32, "Hazard"),
+    (0x33, "Interfacing"),
+    (0x34, "Ramp"),
+    (0x42, "Game Over"),
+    (0x43, "Start"),
+    (0x44, "Buzzer"),
+];
+
+/// When it plays, besides while you're using the laptop.
+const SHOW: [(&str, &str); 5] = [
+    ("Boot", "ShowOnBoot"),
+    ("Shutdown", "ShowOnShutdown"),
+    ("Sleep", "ShowOnSleep"),
+    ("On battery", "ShowOnBattery"),
+    ("Lid closed", "ShowOnLidClosed"),
+];
+
+fn slash_animation(p: &Props) -> String {
+    let id = p.int("Mode").unwrap_or(-1);
+    ANIMATIONS.iter().find(|(i, _)| *i == id).map_or(format!("Animation {id}"), |(_, n)| n.to_string())
+}
+
+fn slash_percent(p: &Props) -> i64 {
+    (p.int("Brightness").unwrap_or(0) as f64 / 2.55).round() as i64
+}
+
+fn slash(p: &Props) -> Value {
+    let mut animations: Vec<(String, String)> = ANIMATIONS.iter().map(|(i, n)| (i.to_string(), n.to_string())).collect();
+    let mode = p.int("Mode").unwrap_or(-1);
+    if !ANIMATIONS.iter().any(|(i, _)| *i == mode) {
+        animations.push((mode.to_string(), slash_animation(p)));
     }
-    inner.push(json!({
-        "kind": "slider", "key": "slash-brightness", "title": "Brightness", "value": (s.brightness as f64 / 2.55).round(),
-        "min": 0, "max": 100, "unit": "%",
-    }));
-    inner.push(json!({
-        "kind": "slider", "key": "slash-interval", "title": "Pause between animations",
-        "desc": "How long the lightbar waits before playing the animation again. 0 repeats straight away.",
-        "value": s.interval, "min": 0, "max": 5, "keywords": "interval delay repeat pause gap",
-    }));
-    inner.push(json!({
-        "kind": "chips", "key": "slash-when", "title": "Show the animation", "desc": "Besides while you're using the laptop.",
-        "labels": ["Boot", "Shutdown", "Sleep", "On battery"],
-        "value": [s.on_boot, s.on_shutdown, s.on_sleep, s.on_battery],
-        "keywords": "boot shutdown sleep battery show animation",
-    }));
-    inner.push(json!({
-        "kind": "switch", "key": "slash-warning", "title": "Low battery warning",
-        "desc": "Flash a warning on the lightbar when the battery is low.", "value": s.battery_warning,
-    }));
+    let show: Vec<&(&str, &str)> = SHOW.iter().filter(|(_, prop)| p.has(prop)).collect();
     json!({ "title": "Slash lightbar", "rows": [{
         "kind": "switch", "key": "slash", "title": "Slash lightbar", "icon": "display-brightness-symbolic",
-        "desc": "The white lights on the lid",
-        "value": s.enabled, "keywords": "slash led lid strip lightbar", "rows": inner,
+        "desc": "The white lights on the lid", "value": p.flag("Enabled"), "refresh": true,
+        "keywords": "slash led lid strip lightbar",
+        "rows": [
+            { "kind": "choice", "key": "slash-mode", "title": "Animation", "options": options(&animations), "value": mode.to_string(), "refresh": true },
+            { "kind": "slider", "key": "slash-brightness", "title": "Brightness", "value": slash_percent(p),
+              "min": 1, "max": 100, "unit": "%", "on_release": true },
+            { "kind": "slider", "key": "slash-interval", "title": "Pause between animations", "desc": "0 repeats straight away",
+              "value": p.int("Interval").unwrap_or(0), "min": 0, "max": 5, "on_release": true, "keywords": "interval delay repeat pause gap" },
+            { "kind": "chips", "key": "slash-when", "title": "Show the animation", "desc": "Besides while you're using the laptop",
+              "labels": show.iter().map(|s| s.0).collect::<Vec<_>>(), "value": show.iter().map(|s| p.flag(s.1)).collect::<Vec<_>>(),
+              "keywords": "boot shutdown sleep battery lid closed show animation" },
+            { "kind": "switch", "key": "slash-warning", "title": "Low battery warning",
+              "desc": "Flashes when the battery is low", "value": p.flag("ShowBatteryWarning"), "refresh": true },
+        ],
     }]})
 }
 
-// ----- AniMe Matrix and drive lights: write-only, so buttons rather than switches -----
+// ----- AniMe Matrix -----
 
-fn on_off(key: &str, title: &str) -> Value {
-    json!({ "kind": "buttons", "key": key, "title": title, "options": options(&[("true", "On"), ("false", "Off")]) })
-}
+const ANIME_SWITCHES: [(&str, &str, &str, &str); 5] = [
+    ("anime-display", "Display", "The lights on the lid", "EnableDisplay"),
+    ("anime-builtins", "Built-in animations", "Plays the firmware's own", "BuiltinsEnabled"),
+    ("anime-unplugged", "Off when unplugged", "", "OffWhenUnplugged"),
+    ("anime-suspended", "Off when asleep", "", "OffWhenSuspended"),
+    ("anime-lid", "Off when the lid is closed", "", "OffWhenLidClosed"),
+];
 
-fn anime() -> Value {
-    json!({
-        "title": "AniMe Matrix",
-        "note": "These can't be read back from the laptop, so they show buttons instead of switches.",
-        "rows": [
-            on_off("anime-display", "Display"),
-            { "kind": "choice", "key": "anime-brightness", "title": "Brightness",
-              "options": options(&[("off", "Off"), ("low", "Low"), ("med", "Medium"), ("high", "High")]) },
-            on_off("anime-builtins", "Built-in animations"),
-            on_off("anime-unplugged", "Off when unplugged"),
-            on_off("anime-suspended", "Off when asleep"),
-            on_off("anime-lid", "Off when the lid is closed"),
-            { "kind": "button", "key": "anime-clear", "title": "Clear the display", "label": "Clear" },
-        ]
-    })
-}
-
-fn drive_leds() -> Value {
-    let modes: Vec<(String, String)> = cmd::output(&["asusctl", "scsi", "--list"])
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('['))
-        .map(|l| (l.to_string(), l.to_string()))
+fn anime(p: &Props) -> Value {
+    let mut rows: Vec<Value> = ANIME_SWITCHES
+        .iter()
+        .filter(|(.., prop)| p.has(prop))
+        .map(|(key, title, desc, prop)| {
+            json!({ "kind": "switch", "key": key, "title": title, "desc": desc, "value": p.flag(prop), "keywords": "anime matrix lid" })
+        })
         .collect();
-    let mut rows = vec![on_off("scsi-enable", "Lights")];
-    if !modes.is_empty() {
-        rows.push(json!({ "kind": "choice", "key": "scsi-mode", "title": "Effect", "options": options(&modes) }));
-    }
-    rows.push(json!({ "kind": "choice", "key": "scsi-speed", "title": "Speed", "options": options(&[
-        ("slowest", "Slowest"), ("slow", "Slow"), ("med", "Medium"), ("fast", "Fast"), ("fastest", "Fastest")]) }));
-    rows.push(json!({ "kind": "choice", "key": "scsi-direction", "title": "Direction",
-                      "options": options(&[("forward", "Forward"), ("reverse", "Reverse")]) }));
-    rows.push(json!({ "kind": "colour", "key": "scsi-colour", "title": "Colour", "value": "#7aa2f7", "compact": true }));
-    json!({
-        "title": "Drive lights",
-        "note": "Lights on external ASUS drives. These can't be read back from the laptop.",
-        "rows": rows,
+    let brightness = json!({ "kind": "segmented", "key": "anime-brightness", "title": "Brightness", "options": options(&LEVELS), "value": level(p) });
+    rows.insert(rows.len().min(1), brightness);
+    rows.push(json!({ "kind": "button", "key": "anime-clear", "title": "Clear the display", "label": "Clear" }));
+    json!({ "title": "AniMe Matrix", "rows": rows })
+}
+
+// ----- Lights on external ASUS drives -----
+
+const DRIVE_EFFECTS: [&str; 15] = [
+    "Off",
+    "Static",
+    "Breathe",
+    "Flashing",
+    "RainbowCycle",
+    "RainbowWave",
+    "RainbowCycleBreathe",
+    "ChaseFade",
+    "RainbowCycleChaseFade",
+    "Chase",
+    "RainbowCycleChase",
+    "RainbowCycleWave",
+    "RainbowPulseChase",
+    "RandomFlicker",
+    "DoubleFade",
+];
+
+/// `RainbowCycle` → `Rainbow Cycle`.
+fn spaced(name: &str) -> String {
+    name.chars().enumerate().fold(String::new(), |mut s, (i, c)| {
+        if i > 0 && c.is_uppercase() {
+            s.push(' ');
+        }
+        s.push(c);
+        s
     })
+}
+
+/// asusd has the effect as `[mode, speed, direction, [r, g, b] × 4]`.
+fn drives(p: &Props) -> Value {
+    let now = p.value("LedModeData");
+    let effects: Vec<(&str, String)> = DRIVE_EFFECTS.iter().map(|e| (*e, spaced(e))).collect();
+    let effect = now[0].as_i64().or(p.int("LedMode")).and_then(|i| DRIVE_EFFECTS.get(i as usize)).copied().unwrap_or("");
+    let colour = now[3].as_array().map(|c| c.iter().filter_map(Value::as_u64).map(|c| format!("{c:02x}")).collect::<String>());
+    let direction = if now[2].as_i64() == Some(1) { "reverse" } else { "forward" };
+    json!({ "title": "Drive lights", "note": "Lights on external ASUS drives.", "rows": [
+        { "kind": "switch", "key": "scsi-enable", "title": "Lights", "value": p.flag("Enabled") },
+        { "kind": "choice", "key": "scsi-mode", "title": "Effect", "options": options(&effects), "value": effect },
+        { "kind": "choice", "key": "scsi-speed", "title": "Speed", "value": now[1].as_str().unwrap_or("med").to_lowercase(),
+          "options": options(&[("slowest", "Slowest"), ("slow", "Slow"), ("med", "Medium"), ("fast", "Fast"), ("fastest", "Fastest")]) },
+        { "kind": "choice", "key": "scsi-direction", "title": "Direction", "value": direction,
+          "options": options(&[("forward", "Forward"), ("reverse", "Reverse")]) },
+        { "kind": "colour", "key": "scsi-colour", "title": "Colour", "compact": true,
+          "value": format!("#{}", colour.filter(|c| c.len() == 6).unwrap_or("7aa2f7".into())) },
+    ]})
 }
 
 // ----- Set -----
 
-fn args(a: &[&str]) -> Vec<String> {
-    a.iter().map(|s| s.to_string()).collect()
+/// Show a keyboard change, and keep it.
+fn change(a: &Asusd, edit: impl FnOnce(&mut Choice)) -> Result<()> {
+    let mut c = aura::current(a.first(AURA).context("no Aura keyboard")?);
+    edit(&mut c);
+    aura::apply(a, &c)?;
+    aura::save(&c)
 }
 
-/// Save a keyboard change and show it.
-fn keyboard_change(change: impl FnOnce(&mut AuraChoice)) -> Result<()> {
-    let mut c = current_choice();
-    change(&mut c);
-    asus::save_aura(&c)?;
-    asus::apply_aura(&c)
+fn flags(value: &str) -> Vec<bool> {
+    value.split(',').map(|b| b.trim() == "true").collect()
 }
 
-fn colour_arg(v: &str) -> Result<String> {
-    let t = v.trim().to_lowercase();
-    if t.len() == 7 && t.starts_with('#') && t[1..].chars().all(|c| c.is_ascii_hexdigit()) {
-        Ok(t)
-    } else {
-        bail!("expected a colour like #7aa2f7, got \"{v}\"")
-    }
-}
-
-pub fn set(key: &str, value: &str) -> Result<Option<Value>> {
+pub fn set(key: &str, value: &str, a: &Asusd) -> Result<Option<Value>> {
     let v = value.to_string();
+    let switch = |interface: &str, prop: &str| a.set_all(interface, prop, "b", &[bool_arg(value)?.to_string()]);
     match key {
-        "brightness" => asus::apply(args(&["leds", "set", value])).map(|_| None),
-        "effect" => keyboard_change(|c| c.mode = v).map(|_| refresh()),
-        "speed" => keyboard_change(|c| c.speed = v).map(|_| None),
-        "direction" => keyboard_change(|c| c.direction = v).map(|_| None),
+        "brightness" => a.set_all(AURA, "Brightness", "u", &[level_arg(value)?]).map(|_| None),
+        "effect" => change(a, |c| c.mode = v).map(|_| refresh()),
+        "speed" => change(a, |c| c.speed = v).map(|_| None),
+        "direction" => change(a, |c| c.direction = v).map(|_| None),
         "colour2" => {
-            let hex = colour_arg(value)?;
-            keyboard_change(|c| c.colour2 = hex).map(|_| None)
+            let hex = aura::colour_arg(value)?;
+            change(a, |c| c.colour2 = hex).map(|_| None)
         }
         "colour1" => {
-            let hex = colour_arg(value)?;
-            // Picking the theme swatch follows the theme; any other colour stops following.
-            let follow = asus::theme_keyboard_colour().as_deref() == Some(hex.as_str());
-            keyboard_change(|c| {
+            let hex = aura::colour_arg(value)?;
+            // Picking the theme's swatch follows the theme; any other colour stops following.
+            let follow = aura::theme_colour().as_deref() == Some(hex.as_str());
+            change(a, |c| {
                 c.colour1 = hex;
                 c.follow_theme = follow;
             })
@@ -339,82 +366,112 @@ pub fn set(key: &str, value: &str) -> Result<Option<Value>> {
         }
         "follow-theme" => {
             let on = bool_arg(value)?;
-            let theme = asus::theme_keyboard_colour();
-            keyboard_change(|c| {
+            change(a, |c| {
                 c.follow_theme = on;
-                if on && let Some(t) = theme {
+                if on && let Some(t) = aura::theme_colour() {
                     c.colour1 = t;
                 }
             })
             .map(|_| refresh())
         }
-        k if k.starts_with("power:") => {
-            let flags: Vec<bool> = value.split(',').map(|b| b.trim() == "true").collect();
-            if flags.len() != 4 {
-                bail!("expected four states");
-            }
-            asus::apply(asus::power_args(&k[6..], [flags[0], flags[1], flags[2], flags[3]])).map(|_| None)
-        }
-        "slash" => {
-            let flag = if bool_arg(value)? { "--enable" } else { "--disable" };
-            asus::apply(args(&["slash", flag])).map(|_| None)
-        }
-        "slash-mode" => asus::apply(args(&["slash", "--mode", value])).map(|_| None),
+        "slash" => switch(SLASH, "Enabled").map(|_| refresh()),
+        "slash-warning" => switch(SLASH, "ShowBatteryWarning").map(|_| refresh()),
+        "slash-mode" => a.set_all(SLASH, "Mode", "y", &[num_arg(value)?.to_string()]).map(|_| refresh()),
+        "slash-interval" => a.set_all(SLASH, "Interval", "y", &[num_arg(value)?.clamp(0, 5).to_string()]).map(|_| None),
         "slash-brightness" => {
-            let raw = ((num_arg(value)? as f64) * 2.55).round() as i64;
-            asus::apply(vec!["slash".into(), "-l".into(), raw.to_string()]).map(|_| None)
+            let raw = (num_arg(value)?.clamp(1, 100) as f64 * 2.55).round() as i64;
+            a.set_all(SLASH, "Brightness", "y", &[raw.to_string()]).map(|_| None)
         }
-        "slash-interval" => asus::apply(vec!["slash".into(), "--interval".into(), num_arg(value)?.to_string()]).map(|_| None),
         "slash-when" => {
-            let s = asus::slash();
-            let was = [s.on_boot, s.on_shutdown, s.on_sleep, s.on_battery];
-            let now: Vec<bool> = value.split(',').map(|b| b.trim() == "true").collect();
+            let p = a.first(SLASH).context("no Slash lightbar")?;
             // Send only the ones that changed.
-            for (i, flag) in ["-B", "-S", "-s", "-b"].iter().enumerate() {
-                if let Some(n) = now.get(i)
-                    && *n != was[i]
-                {
-                    asus::apply(vec!["slash".into(), flag.to_string(), n.to_string()])?;
+            for ((_, prop), on) in SHOW.iter().filter(|(_, prop)| p.has(prop)).zip(flags(value)) {
+                if p.flag(prop) != on {
+                    a.set_all(SLASH, prop, "b", &[on.to_string()])?;
                 }
             }
             Ok(None)
         }
-        "slash-warning" => asus::apply(vec!["slash".into(), "-w".into(), bool_arg(value)?.to_string()]).map(|_| None),
-        "xgm" => {
-            let on = if bool_arg(value)? { "1" } else { "0" };
-            asus::apply(args(&["xgmled", "set", on])).map(|_| None)
+        "xgm" => switch(XGM, "XgmLedEnabled").map(|_| None),
+        "anime-brightness" => a.set_all(ANIME, "Brightness", "u", &[level_arg(value)?]).map(|_| None),
+        "anime-clear" => asusctl(&["anime", "--clear"]).map(|_| None),
+        "scsi-enable" => switch(DRIVES, "Enabled").map(|_| None),
+        "scsi-mode" => asusctl(&["scsi", "--mode", value]).map(|_| None),
+        "scsi-speed" => asusctl(&["scsi", "--speed", value]).map(|_| None),
+        "scsi-direction" => asusctl(&["scsi", "--direction", value]).map(|_| None),
+        "scsi-colour" => asusctl(&["scsi", "--colours", aura::colour_arg(value)?.trim_start_matches('#')]).map(|_| None),
+        k => {
+            if let Some((.., prop)) = ANIME_SWITCHES.iter().find(|s| s.0 == k) {
+                return switch(ANIME, prop).map(|_| None);
+            }
+            let zone: i64 = k.strip_prefix("power:").with_context(|| format!("unknown setting {k}"))?.parse()?;
+            let on: [bool; 4] = flags(value).try_into().map_err(|_| anyhow::anyhow!("expected four states"))?;
+            for (path, p) in a.each(AURA) {
+                let all = zones(p);
+                if all.iter().any(|(z, _)| *z == zone) {
+                    crate::bus::set(path, AURA, "LedPower", "(a(ubbbb))", &zone_arguments(&all, zone, on))?;
+                    return Ok(None);
+                }
+            }
+            bail!("this laptop has no such light")
         }
-        "anime-display" | "anime-builtins" | "anime-unplugged" | "anime-suspended" | "anime-lid" => {
-            let flag = match key {
-                "anime-display" => "--enable-display",
-                "anime-builtins" => "--enable-powersave-anim",
-                "anime-unplugged" => "--off-when-unplugged",
-                "anime-suspended" => "--off-when-suspended",
-                _ => "--off-when-lid-closed",
-            };
-            asus::apply(vec!["anime".into(), flag.into(), bool_arg(value)?.to_string()]).map(|_| None)
-        }
-        "anime-brightness" => asus::apply(args(&["anime", "--brightness", value])).map(|_| None),
-        "anime-clear" => asus::apply(args(&["anime", "--clear"])).map(|_| None),
-        "scsi-enable" => asus::apply(vec!["scsi".into(), "--enable".into(), bool_arg(value)?.to_string()]).map(|_| None),
-        "scsi-mode" => asus::apply(args(&["scsi", "--mode", value])).map(|_| None),
-        "scsi-speed" => asus::apply(args(&["scsi", "--speed", value])).map(|_| None),
-        "scsi-direction" => asus::apply(args(&["scsi", "--direction", value])).map(|_| None),
-        "scsi-colour" => asus::apply(vec!["scsi".into(), "--colours".into(), asus::hex6(&colour_arg(value)?)]).map(|_| None),
-        _ => bail!("unknown setting {key}"),
     }
+}
+
+/// Turn the Slash lightbar on or off, as a key does; whether it's now on.
+pub fn toggle_slash() -> Result<bool> {
+    let a = Asusd::read()?;
+    let on = !a.first(SLASH).context("no Slash lightbar")?.flag("Enabled");
+    a.set_all(SLASH, "Enabled", "b", &[on.to_string()])?;
+    Ok(on)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bus::sample;
+
+    fn rows(v: &Value) -> Vec<Value> {
+        v["rows"].as_array().unwrap().clone()
+    }
 
     #[test]
-    fn labels_and_colours() {
-        assert_eq!(effect_label("rainbow-wave"), "Rainbow Wave");
-        assert_eq!(effect_label("static"), "Static");
-        assert_eq!(colour_arg("#7AA2F7").unwrap(), "#7aa2f7");
-        assert!(colour_arg("7aa2f7").is_err());
-        assert!(colour_arg("#7aa2fz").is_err());
+    fn the_lightbar_shows_its_animation() {
+        let a = sample();
+        let p = a.first(SLASH).unwrap();
+        assert_eq!((slash_animation(p).as_str(), slash_percent(p)), ("Bounce", 52));
+        let inner = rows(&rows(&slash(p))[0]);
+        assert_eq!(inner[0]["value"], "16");
+        assert_eq!(inner[3]["labels"].as_array().unwrap().len(), 5);
+        assert_eq!(inner[3]["value"], json!([true, true, false, false, true]));
+    }
+
+    #[test]
+    fn lights_by_power_state() {
+        let a = sample();
+        let z = zones(a.first(AURA).unwrap());
+        assert_eq!(z, [(1, [true, true, false, true])]);
+        assert_eq!(when_lit(&a).unwrap()["rows"][0]["title"], "Keyboard");
+        let two = [(0, [true; 4]), (1, [false; 4])];
+        let sent = zone_arguments(&two, 1, [true, false, false, true]).join(" ");
+        assert_eq!(sent, "2 0 true true true true 1 true false false true");
+    }
+
+    #[test]
+    fn matrix_and_drive_lights_show_their_state() {
+        let a = Asusd::parse(
+            r#"{"data":[{"/a":{"xyz.ljones.Anime":{"Brightness":{"data":3},"EnableDisplay":{"data":true},"BuiltinsEnabled":{"data":false}},
+               "xyz.ljones.ScsiAura":{"Enabled":{"data":true},"LedModeData":{"data":[4,"Fastest",1,[255,0,16],[0,0,0],[0,0,0],[0,0,0]]}}}}]}"#,
+        )
+        .unwrap();
+        let r = rows(&anime(a.first(ANIME).unwrap()));
+        assert_eq!(
+            (r[0]["value"].clone(), r[1]["value"].clone(), r[2]["value"].clone()),
+            (json!(true), json!("high"), json!(false))
+        );
+        let r = rows(&drives(a.first(DRIVES).unwrap()));
+        let values: Vec<String> = r.iter().map(|r| r["value"].to_string().replace('"', "")).collect();
+        assert_eq!(values, ["true", "RainbowCycle", "fastest", "reverse", "#ff0010"]);
+        assert_eq!(spaced("RainbowCycleChase"), "Rainbow Cycle Chase");
     }
 }

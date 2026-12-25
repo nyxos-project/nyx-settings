@@ -141,11 +141,13 @@ curl -fsSL https://raw.githubusercontent.com/nyxos-project/nyx-settings/main/ins
 - **Extensions** for more devices, installed from GitHub in one click
   (Settings → Extensions). Each adds its own pages under Hardware, only when
   matching hardware is found:
-  - **ASUS** (needs `asusctl`): performance profiles, battery charge limit, a
-    **fan curve graph** you drag (per profile and fan, with presets), firmware
-    settings such as GPU mode and panel overdrive, and CPU/GPU power limits. Plus
-    **Aura Lighting**: effects, an inline color picker, **Follow Omarchy theme**
-    (keeps your effect across theme changes), which power states light the
+  - **ASUS** (needs `asusctl`): performance profiles for each power source, kept
+    the same in Omarchy; battery charge limit and health; a **fan curve graph** you
+    drag (per profile and fan, with presets); GPU mode, showing what waits for a
+    restart; firmware settings such as panel overdrive; CPU/GPU power limits and
+    CPU energy use; and what M1–M4, Copilot and the Aura, fan and screenshot keys
+    do. Plus **Aura Lighting**: effects, an inline color picker, **Follow Omarchy
+    theme** (keeps your effect across theme changes), which power states light the
     keyboard, the **Slash lightbar**, AniMe Matrix, XG Mobile light and drive lights.
   - **Logitech**: battery, pointer speed, scrolling, buttons, backlight,
     Easy-Switch and lighting for Logitech mice and keyboards.

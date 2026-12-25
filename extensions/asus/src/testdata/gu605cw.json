@@ -1,0 +1,709 @@
+{
+ "data": [
+  {
+   "/xyz/ljones": {
+    "xyz.ljones.Backlight": {
+     "PrimaryBrightness": {
+      "data": 34,
+      "type": "i"
+     },
+     "ScreenpadGamma": {
+      "data": "1",
+      "type": "s"
+     },
+     "ScreenpadSyncWithPrimary": {
+      "data": false,
+      "type": "b"
+     }
+    },
+    "xyz.ljones.FanCurves": {},
+    "xyz.ljones.Platform": {
+     "ChangePlatformProfileOnAc": {
+      "data": true,
+      "type": "b"
+     },
+     "ChangePlatformProfileOnBattery": {
+      "data": true,
+      "type": "b"
+     },
+     "ChargeControlEndThreshold": {
+      "data": 100,
+      "type": "y"
+     },
+     "DisableNvidiaPowerdOnBattery": {
+      "data": true,
+      "type": "b"
+     },
+     "EnablePptGroup": {
+      "data": false,
+      "type": "b"
+     },
+     "PlatformProfile": {
+      "data": 1,
+      "type": "u"
+     },
+     "PlatformProfileChoices": {
+      "data": [
+       2,
+       0,
+       1
+      ],
+      "type": "au"
+     },
+     "PlatformProfileLinkedEpp": {
+      "data": true,
+      "type": "b"
+     },
+     "PlatformProfileOnAc": {
+      "data": 1,
+      "type": "u"
+     },
+     "PlatformProfileOnBattery": {
+      "data": 2,
+      "type": "u"
+     },
+     "ProfileBalancedEpp": {
+      "data": 3,
+      "type": "u"
+     },
+     "ProfilePerformanceEpp": {
+      "data": 1,
+      "type": "u"
+     },
+     "ProfileQuietEpp": {
+      "data": 4,
+      "type": "u"
+     },
+     "Version": {
+      "data": "6.5.0",
+      "type": "s"
+     }
+    }
+   },
+   "/xyz/ljones/asus_armoury/boot_sound": {
+    "xyz.ljones.AsusArmoury": {
+     "AvailableAttrs": {
+      "data": [
+       "possible_values",
+       "current_value"
+      ],
+      "type": "as"
+     },
+     "CurrentValue": {
+      "data": 0,
+      "type": "i"
+     },
+     "DefaultValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MaxValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MinValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "Name": {
+      "data": "BootSound",
+      "type": "s"
+     },
+     "PossibleValues": {
+      "data": [
+       0,
+       1
+      ],
+      "type": "ai"
+     },
+     "QueuedGpuValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "ScalarIncrement": {
+      "data": -1,
+      "type": "i"
+     }
+    }
+   },
+   "/xyz/ljones/asus_armoury/charge_mode": {
+    "xyz.ljones.AsusArmoury": {
+     "AvailableAttrs": {
+      "data": [
+       "possible_values",
+       "current_value"
+      ],
+      "type": "as"
+     },
+     "CurrentValue": {
+      "data": 1,
+      "type": "i"
+     },
+     "DefaultValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MaxValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MinValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "Name": {
+      "data": "ChargeMode",
+      "type": "s"
+     },
+     "PossibleValues": {
+      "data": [
+       0,
+       1,
+       2
+      ],
+      "type": "ai"
+     },
+     "QueuedGpuValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "ScalarIncrement": {
+      "data": -1,
+      "type": "i"
+     }
+    }
+   },
+   "/xyz/ljones/asus_armoury/dgpu_disable": {
+    "xyz.ljones.AsusArmoury": {
+     "AvailableAttrs": {
+      "data": [
+       "possible_values",
+       "current_value"
+      ],
+      "type": "as"
+     },
+     "CurrentValue": {
+      "data": 0,
+      "type": "i"
+     },
+     "DefaultValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MaxValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MinValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "Name": {
+      "data": "DgpuDisable",
+      "type": "s"
+     },
+     "PossibleValues": {
+      "data": [
+       0,
+       1
+      ],
+      "type": "ai"
+     },
+     "QueuedGpuValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "ScalarIncrement": {
+      "data": -1,
+      "type": "i"
+     }
+    }
+   },
+   "/xyz/ljones/asus_armoury/gpu_mux_mode": {
+    "xyz.ljones.AsusArmoury": {
+     "AvailableAttrs": {
+      "data": [
+       "possible_values",
+       "current_value"
+      ],
+      "type": "as"
+     },
+     "CurrentValue": {
+      "data": 1,
+      "type": "i"
+     },
+     "DefaultValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MaxValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MinValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "Name": {
+      "data": "GpuMuxMode",
+      "type": "s"
+     },
+     "PossibleValues": {
+      "data": [
+       0,
+       1
+      ],
+      "type": "ai"
+     },
+     "QueuedGpuValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "ScalarIncrement": {
+      "data": -1,
+      "type": "i"
+     }
+    }
+   },
+   "/xyz/ljones/asus_armoury/nv_base_tgp": {
+    "xyz.ljones.AsusArmoury": {
+     "AvailableAttrs": {
+      "data": [
+       "current_value"
+      ],
+      "type": "as"
+     },
+     "CurrentValue": {
+      "data": 80,
+      "type": "i"
+     },
+     "DefaultValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MaxValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MinValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "Name": {
+      "data": "DgpuBaseTgp",
+      "type": "s"
+     },
+     "PossibleValues": {
+      "data": [],
+      "type": "ai"
+     },
+     "QueuedGpuValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "ScalarIncrement": {
+      "data": -1,
+      "type": "i"
+     }
+    }
+   },
+   "/xyz/ljones/asus_armoury/nv_dynamic_boost": {
+    "xyz.ljones.AsusArmoury": {
+     "AvailableAttrs": {
+      "data": [
+       "default_value",
+       "min_value",
+       "max_value",
+       "scalar_increment",
+       "current_value"
+      ],
+      "type": "as"
+     },
+     "CurrentValue": {
+      "data": 20,
+      "type": "i"
+     },
+     "DefaultValue": {
+      "data": 20,
+      "type": "i"
+     },
+     "MaxValue": {
+      "data": 20,
+      "type": "i"
+     },
+     "MinValue": {
+      "data": 5,
+      "type": "i"
+     },
+     "Name": {
+      "data": "NvDynamicBoost",
+      "type": "s"
+     },
+     "PossibleValues": {
+      "data": [],
+      "type": "ai"
+     },
+     "QueuedGpuValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "ScalarIncrement": {
+      "data": 1,
+      "type": "i"
+     }
+    }
+   },
+   "/xyz/ljones/asus_armoury/nv_temp_target": {
+    "xyz.ljones.AsusArmoury": {
+     "AvailableAttrs": {
+      "data": [
+       "default_value",
+       "min_value",
+       "max_value",
+       "scalar_increment",
+       "current_value"
+      ],
+      "type": "as"
+     },
+     "CurrentValue": {
+      "data": 87,
+      "type": "i"
+     },
+     "DefaultValue": {
+      "data": 87,
+      "type": "i"
+     },
+     "MaxValue": {
+      "data": 87,
+      "type": "i"
+     },
+     "MinValue": {
+      "data": 75,
+      "type": "i"
+     },
+     "Name": {
+      "data": "NvTempTarget",
+      "type": "s"
+     },
+     "PossibleValues": {
+      "data": [],
+      "type": "ai"
+     },
+     "QueuedGpuValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "ScalarIncrement": {
+      "data": 1,
+      "type": "i"
+     }
+    }
+   },
+   "/xyz/ljones/asus_armoury/nv_tgp": {
+    "xyz.ljones.AsusArmoury": {
+     "AvailableAttrs": {
+      "data": [
+       "default_value",
+       "min_value",
+       "max_value",
+       "scalar_increment",
+       "current_value"
+      ],
+      "type": "as"
+     },
+     "CurrentValue": {
+      "data": 110,
+      "type": "i"
+     },
+     "DefaultValue": {
+      "data": 90,
+      "type": "i"
+     },
+     "MaxValue": {
+      "data": 110,
+      "type": "i"
+     },
+     "MinValue": {
+      "data": 80,
+      "type": "i"
+     },
+     "Name": {
+      "data": "DgpuTgp",
+      "type": "s"
+     },
+     "PossibleValues": {
+      "data": [],
+      "type": "ai"
+     },
+     "QueuedGpuValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "ScalarIncrement": {
+      "data": 1,
+      "type": "i"
+     }
+    }
+   },
+   "/xyz/ljones/asus_armoury/panel_overdrive": {
+    "xyz.ljones.AsusArmoury": {
+     "AvailableAttrs": {
+      "data": [
+       "possible_values",
+       "current_value"
+      ],
+      "type": "as"
+     },
+     "CurrentValue": {
+      "data": 1,
+      "type": "i"
+     },
+     "DefaultValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MaxValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "MinValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "Name": {
+      "data": "PanelOverdrive",
+      "type": "s"
+     },
+     "PossibleValues": {
+      "data": [
+       0,
+       1
+      ],
+      "type": "ai"
+     },
+     "QueuedGpuValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "ScalarIncrement": {
+      "data": -1,
+      "type": "i"
+     }
+    }
+   },
+   "/xyz/ljones/asus_armoury/ppt_pl1_spl": {
+    "xyz.ljones.AsusArmoury": {
+     "AvailableAttrs": {
+      "data": [
+       "default_value",
+       "min_value",
+       "max_value",
+       "scalar_increment",
+       "current_value"
+      ],
+      "type": "as"
+     },
+     "CurrentValue": {
+      "data": 85,
+      "type": "i"
+     },
+     "DefaultValue": {
+      "data": 85,
+      "type": "i"
+     },
+     "MaxValue": {
+      "data": 85,
+      "type": "i"
+     },
+     "MinValue": {
+      "data": 45,
+      "type": "i"
+     },
+     "Name": {
+      "data": "PptPl1Spl",
+      "type": "s"
+     },
+     "PossibleValues": {
+      "data": [],
+      "type": "ai"
+     },
+     "QueuedGpuValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "ScalarIncrement": {
+      "data": 1,
+      "type": "i"
+     }
+    }
+   },
+   "/xyz/ljones/asus_armoury/ppt_pl2_sppt": {
+    "xyz.ljones.AsusArmoury": {
+     "AvailableAttrs": {
+      "data": [
+       "default_value",
+       "min_value",
+       "max_value",
+       "scalar_increment",
+       "current_value"
+      ],
+      "type": "as"
+     },
+     "CurrentValue": {
+      "data": 110,
+      "type": "i"
+     },
+     "DefaultValue": {
+      "data": 110,
+      "type": "i"
+     },
+     "MaxValue": {
+      "data": 110,
+      "type": "i"
+     },
+     "MinValue": {
+      "data": 56,
+      "type": "i"
+     },
+     "Name": {
+      "data": "PptPl2Sppt",
+      "type": "s"
+     },
+     "PossibleValues": {
+      "data": [],
+      "type": "ai"
+     },
+     "QueuedGpuValue": {
+      "data": -1,
+      "type": "i"
+     },
+     "ScalarIncrement": {
+      "data": 1,
+      "type": "i"
+     }
+    }
+   },
+   "/xyz/ljones/aura/19b6_2_6": {
+    "xyz.ljones.Aura": {
+     "Brightness": {
+      "data": 1,
+      "type": "u"
+     },
+     "DeviceType": {
+      "data": 0,
+      "type": "u"
+     },
+     "LedMode": {
+      "data": 0,
+      "type": "u"
+     },
+     "LedModeData": {
+      "data": [
+       0,
+       0,
+       [
+        137,
+        180,
+        250
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       "Med",
+       "Right"
+      ],
+      "type": "(uu(yyy)(yyy)ss)"
+     },
+     "LedPower": {
+      "data": [
+       [
+        [
+         1,
+         true,
+         true,
+         false,
+         true
+        ]
+       ]
+      ],
+      "type": "(a(ubbbb))"
+     },
+     "SupportedBasicModes": {
+      "data": [
+       0,
+       1,
+       2,
+       3,
+       10
+      ],
+      "type": "au"
+     },
+     "SupportedBasicZones": {
+      "data": [],
+      "type": "au"
+     },
+     "SupportedBrightness": {
+      "data": [
+       0,
+       1,
+       2,
+       3
+      ],
+      "type": "au"
+     },
+     "SupportedPowerZones": {
+      "data": [
+       1
+      ],
+      "type": "au"
+     }
+    },
+    "xyz.ljones.Slash": {
+     "Brightness": {
+      "data": 133,
+      "type": "y"
+     },
+     "Enabled": {
+      "data": false,
+      "type": "b"
+     },
+     "Interval": {
+      "data": 0,
+      "type": "y"
+     },
+     "Mode": {
+      "data": 16,
+      "type": "y"
+     },
+     "ShowBatteryWarning": {
+      "data": true,
+      "type": "b"
+     },
+     "ShowOnBattery": {
+      "data": false,
+      "type": "b"
+     },
+     "ShowOnBoot": {
+      "data": true,
+      "type": "b"
+     },
+     "ShowOnLidClosed": {
+      "data": true,
+      "type": "b"
+     },
+     "ShowOnShutdown": {
+      "data": true,
+      "type": "b"
+     },
+     "ShowOnSleep": {
+      "data": false,
+      "type": "b"
+     }
+    }
+   }
+  }
+ ],
+ "type": "a{oa{sa{sv}}}"
+}

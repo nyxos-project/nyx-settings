@@ -1,6 +1,7 @@
-//! Programmable ASUS top-row keys (M1–M4): Settings UI, TOML persistence, and execution.
+//! The laptop's own keys: what M1–M4, Copilot and the Aura, fan and screenshot keys do,
+//! the Hyprland bindings behind them, and running them.
 
-use crate::{asus, cmd, options, paths, refresh};
+use crate::{aura, cmd, lighting, options, paths, profiles, refresh};
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -8,31 +9,71 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-const KEYS: [(&str, &str, &str); 5] = [
-    ("m1", "M1", "Above F1 (default: Volume down)"),
-    ("m2", "M2", "Above F2 (default: Volume up)"),
-    ("m3", "M3", "Above F3 (default: Mute microphone)"),
-    ("m4", "M4 (ROG)", "Above F4 (default: ASUS Settings)"),
-    ("copilot", "Copilot", "Next to Right Alt (default: your coding agent)"),
+struct Key {
+    id: &'static str,
+    title: &'static str,
+    desc: &'static str,
+    /// What it does until it's changed.
+    action: &'static str,
+}
+
+const fn key(id: &'static str, title: &'static str, desc: &'static str, action: &'static str) -> Key {
+    Key { id, title, desc, action }
+}
+
+const MACRO_KEYS: [Key; 5] = [
+    key("m1", "M1", "Above F1 (default: Volume down)", "volume-down"),
+    key("m2", "M2", "Above F2 (default: Volume up)", "volume-up"),
+    key("m3", "M3", "Above F3 (default: Mute microphone)", "mic-mute"),
+    key("m4", "M4 (ROG)", "Above F4 (default: ASUS Settings)", "settings"),
+    key("copilot", "Copilot", "Next to Right Alt (default: your coding agent)", "agent"),
 ];
 
-const PRESETS: [(&str, &str); 15] = [
-    ("default", "Default"),
-    ("agent", "Coding agent"),
-    ("assistant", "Nyx Assistant"),
-    ("volume-down", "Volume down"),
-    ("volume-up", "Volume up"),
-    ("mute", "Mute audio"),
-    ("mic-mute", "Mute microphone"),
-    ("profile-next", "Cycle performance profile"),
-    ("aura-next", "Cycle Aura effect"),
-    ("slash-toggle", "Toggle Slash lightbar"),
-    ("kbd-next", "Cycle keyboard backlight"),
-    ("screenshot", "Take screenshot"),
-    ("terminal", "Open terminal"),
-    ("settings", "Open ASUS Settings"),
-    ("custom", "Custom command"),
+const FN_KEYS: [Key; 3] = [
+    key("aura", "Aura key", "Default: Next Aura effect", "aura-next"),
+    key("profile", "Fan key", "Default: Next performance profile", "profile-next"),
+    key("screenshot", "Screenshot key", "Default: Take screenshot", "screenshot"),
 ];
+
+/// `(id, label, command)`; the ones without a command run inside this program.
+const ACTIONS: [(&str, &str, &str); 24] = [
+    ("agent", "Coding agent", "omarchy-agent"),
+    ("assistant", "Nyx Assistant", "nyx-assistant ptt-start"),
+    ("volume-down", "Volume down", "omarchy-audio-output-volume lower"),
+    ("volume-up", "Volume up", "omarchy-audio-output-volume raise"),
+    ("mute", "Mute audio", "omarchy-audio-output-volume mute-toggle"),
+    ("mic-mute", "Mute microphone", "omarchy-audio-input-mute"),
+    ("play-pause", "Play or pause", "omarchy-shell media playPause"),
+    ("track-next", "Next track", "omarchy-shell media next"),
+    ("track-previous", "Previous track", "omarchy-shell media previous"),
+    ("profile-next", "Next performance profile", ""),
+    ("aura-next", "Next Aura effect", ""),
+    ("slash-toggle", "Slash lightbar on or off", ""),
+    ("kbd-next", "Next keyboard brightness", "omarchy-brightness-keyboard cycle"),
+    ("screenshot", "Take screenshot", SCREENSHOT),
+    ("record", "Record the screen", "omarchy-capture-screenrecording"),
+    ("nightlight", "Night light on or off", "omarchy-toggle-nightlight"),
+    ("touchpad", "Touchpad on or off", "omarchy-toggle-touchpad"),
+    ("menu", "Omarchy menu", "omarchy-menu"),
+    ("lock", "Lock the screen", "omarchy-system-lock"),
+    ("files", "Open Files", "if command -v nyx-files >/dev/null; then nyx-files; else xdg-open \"$HOME\"; fi"),
+    ("terminal", "Open terminal", "xdg-terminal-exec"),
+    ("settings", "Open ASUS Settings", "nyx-settings --section asus"),
+    ("none", "Nothing", ""),
+    ("custom", "Custom command", ""),
+];
+
+/// Nyx Capture where it's installed, else Omarchy's.
+const SCREENSHOT: &str = "if command -v nyx-capture >/dev/null; then nyx-capture --capture; else omarchy-capture-screenshot; fi";
+
+fn find(id: &str) -> Result<&'static Key> {
+    static MACRO: [Key; 5] = MACRO_KEYS;
+    static FN: [Key; 3] = FN_KEYS;
+    match MACRO.iter().chain(&FN).find(|k| k.id == id) {
+        Some(k) => Ok(k),
+        None => bail!("unknown programmable key {id}"),
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,9 +88,7 @@ pub struct KeysConfig {
     pub keys: BTreeMap<String, KeyBinding>,
 }
 
-pub fn config_file() -> PathBuf {
-    paths::config_home().join("settings").join("asus-keys.toml")
-}
+const FILE: &str = "asus-keys.toml";
 
 pub fn hypr_extension_file() -> PathBuf {
     paths::config_home().join("hypr").join("extensions").join("asus.lua")
@@ -67,7 +106,7 @@ fn copilot_command(config: &str) -> Option<String> {
 
 /// The first time, the Copilot key keeps doing what your own Hyprland files have it do.
 fn keep_copilot() {
-    if config_file().exists() {
+    if paths::read_config(FILE).is_some() {
         return;
     }
     let Ok(files) = std::fs::read_dir(paths::config_home().join("hypr")) else { return };
@@ -111,222 +150,160 @@ pub fn sync_hypr(reload: bool) -> Result<()> {
     }
     cmd::atomic_write(&path, &content)?;
     if reload {
-        let _ = Command::new("hyprctl")
-            .arg("reload")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        let _ = Command::new("hyprctl").arg("reload").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
     Ok(())
 }
 
 pub fn load() -> KeysConfig {
-    let Ok(text) = std::fs::read_to_string(config_file()) else {
-        return KeysConfig::default();
-    };
-    toml::from_str(&text).unwrap_or_default()
+    paths::read_config(FILE).and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
 }
 
 pub fn save(cfg: &KeysConfig) -> Result<()> {
-    let text = toml::to_string_pretty(cfg)?;
-    cmd::atomic_write(&config_file(), &text)
+    paths::write_config(FILE, &toml::to_string_pretty(cfg)?)
 }
 
-fn binding_for<'a>(cfg: &'a KeysConfig, id: &str) -> KeyBinding {
-    cfg.keys.get(id).cloned().unwrap_or_else(|| KeyBinding { action: "default".into(), command: String::new() })
-}
-
-/// Settings group for M1–M4 programmable keys.
-pub fn group() -> Value {
-    let cfg = load();
-    let opts = options(&PRESETS);
+fn rows(cfg: &KeysConfig, keys: &[Key]) -> Vec<Value> {
+    let mut opts = vec![("default", "Default")];
+    opts.extend(ACTIONS.iter().map(|(id, label, _)| (*id, *label)));
+    let opts = options(&opts);
     let mut rows = Vec::new();
-    for (id, title, desc) in KEYS {
-        let b = binding_for(&cfg, id);
+    for k in keys {
+        let b = cfg.keys.get(k.id).cloned().unwrap_or_default();
         let action = if b.action.is_empty() { "default" } else { b.action.as_str() };
         rows.push(json!({
-            "kind": "choice",
-            "key": format!("key:{id}"),
-            "title": title,
-            "desc": desc,
-            "icon": "input-keyboard-symbolic",
-            "options": opts,
-            "value": action,
-            "refresh": true,
-            "keywords": format!("m1 m2 m3 m4 rog key programmable hotkey macro {id}"),
+            "kind": "choice", "key": format!("key:{}", k.id), "title": k.title, "desc": k.desc,
+            "icon": "input-keyboard-symbolic", "options": opts, "value": action, "refresh": true,
+            "keywords": format!("m1 m2 m3 m4 rog key programmable hotkey macro {}", k.id),
         }));
         if action == "custom" {
             rows.push(json!({
-                "kind": "entry",
-                "key": format!("key-cmd:{id}"),
-                "title": format!("{title} command"),
-                "placeholder": "e.g. nyx-files",
-                "value": b.command,
+                "kind": "entry", "key": format!("key-cmd:{}", k.id), "title": format!("{} command", k.title),
+                "placeholder": "e.g. nyx-files", "value": b.command,
             }));
         }
     }
-    json!({
-        "title": "Programmable keys",
-        "note": "Takes effect immediately when pressed.",
-        "rows": rows,
-    })
+    rows
+}
+
+pub fn group() -> Value {
+    let cfg = load();
+    let mut all = rows(&cfg, &MACRO_KEYS);
+    all.push(json!({
+        "kind": "disclosure", "key": "fn-keys", "title": "Fn keys", "icon": "input-keyboard-symbolic",
+        "desc": "The Aura, fan and screenshot keys", "rows": rows(&cfg, &FN_KEYS),
+    }));
+    json!({ "title": "Programmable keys", "note": "Takes effect immediately when pressed.", "rows": all })
 }
 
 pub fn set(key: &str, value: &str) -> Result<Option<Value>> {
+    let mut cfg = load();
     if let Some(id) = key.strip_prefix("key:") {
-        validate_id(id)?;
-        if !PRESETS.iter().any(|(p, _)| *p == value) {
+        if value != "default" && !ACTIONS.iter().any(|(a, ..)| *a == value) {
             bail!("unknown action {value}");
         }
-        let mut cfg = load();
-        let entry = cfg.keys.entry(id.to_string()).or_default();
-        entry.action = value.to_string();
+        cfg.keys.entry(find(id)?.id.to_string()).or_default().action = value.to_string();
         save(&cfg)?;
         return Ok(refresh());
     }
-    if let Some(id) = key.strip_prefix("key-cmd:") {
-        validate_id(id)?;
-        let mut cfg = load();
-        let entry = cfg.keys.entry(id.to_string()).or_default();
-        entry.action = "custom".to_string();
-        entry.command = value.to_string();
-        save(&cfg)?;
-        return Ok(None);
+    let Some(id) = key.strip_prefix("key-cmd:") else { bail!("unknown key setting {key}") };
+    let entry = cfg.keys.entry(find(id)?.id.to_string()).or_default();
+    entry.action = "custom".to_string();
+    entry.command = value.to_string();
+    save(&cfg)?;
+    Ok(None)
+}
+
+// ----- Pressing one -----
+
+/// What a key does: something in this program, or a shell command.
+#[derive(Debug, PartialEq)]
+enum Run {
+    NextProfile,
+    NextEffect,
+    ToggleSlash,
+    Shell(String),
+    Nothing,
+}
+
+fn resolve(k: &Key, b: &KeyBinding) -> Run {
+    let known = |a: &str| ACTIONS.iter().find(|(id, ..)| *id == a);
+    let Some((id, _, command)) = known(&b.action).or_else(|| known(k.action)) else { return Run::Nothing };
+    match *id {
+        "profile-next" => Run::NextProfile,
+        "aura-next" => Run::NextEffect,
+        "slash-toggle" => Run::ToggleSlash,
+        "custom" if !b.command.trim().is_empty() => Run::Shell(b.command.trim().to_string()),
+        _ if command.is_empty() => Run::Nothing,
+        _ => Run::Shell(command.to_string()),
     }
-    bail!("unknown key setting {key}")
 }
 
-fn validate_id(id: &str) -> Result<()> {
-    if KEYS.iter().any(|(k, _, _)| *k == id) {
-        Ok(())
-    } else {
-        bail!("unknown programmable key {id}")
-    }
+fn spawn(program: &str, args: &[&str]) -> Result<()> {
+    Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    Ok(())
 }
 
-pub fn default_action(id: &str) -> &'static str {
-    match id {
-        "m1" => "volume-down",
-        "m2" => "volume-up",
-        "m3" => "mic-mute",
-        "m4" => "settings",
-        "copilot" => "agent",
-        _ => "settings",
-    }
+fn osd(icon: &str, text: &str) {
+    let _ = spawn("omarchy-osd", &["-i", icon, "-m", text]);
 }
 
-/// Nyx Capture where it's installed, else Omarchy's.
-const SCREENSHOT: &str = "if command -v nyx-capture >/dev/null; then nyx-capture --capture; else omarchy-capture-screenshot; fi";
-
-/// Resolve an action id (including `"default"`) to a shell command.
-pub fn resolve_command(id: &str, b: &KeyBinding) -> Option<String> {
-    let action = if b.action.is_empty() || b.action == "default" { default_action(id) } else { b.action.as_str() };
-    let cmd = match action {
-        "agent" => "omarchy-agent",
-        "assistant" => "nyx-assistant ptt-start",
-        "volume-down" => "omarchy-audio-output-volume lower",
-        "volume-up" => "omarchy-audio-output-volume raise",
-        "mute" => "omarchy-audio-output-volume mute-toggle",
-        "mic-mute" => "omarchy-audio-input-mute",
-        "profile-next" => "asusctl profile next",
-        "aura-next" => "asusctl aura effect --next-mode",
-        "slash-toggle" => {
-            if asus::slash().enabled {
-                "asusctl slash --disable"
-            } else {
-                "asusctl slash --enable"
-            }
-        }
-        "kbd-next" => "asusctl leds next",
-        "screenshot" => SCREENSHOT,
-        "terminal" => "xdg-terminal-exec",
-        "settings" => "nyx-settings",
-        "custom" => {
-            let trimmed = b.command.trim();
-            return (!trimmed.is_empty()).then(|| trimmed.to_string());
-        }
-        _ => return None,
-    };
-    Some(cmd.to_string())
-}
-
-fn show_osd(icon: &str, text: &str) {
-    let _ = Command::new("omarchy-osd")
-        .args(["-i", icon, "-m", text])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-}
-
-/// Execute the configured action for a key (`m1`..`m4`, `copilot`), or
-/// `aura`, `profile` or `screenshot`.
-pub fn trigger(target: &str) -> Result<()> {
-    match target {
-        "aura" => {
-            asus::apply(vec!["aura".into(), "effect".into(), "--next-mode".into()])?;
-            let msg = asus::aura_state()
-                .map(|s| format!("Aura: {}", asus::pretty(&s.mode)))
-                .unwrap_or_else(|| "Aura effect".to_string());
-            show_osd("keyboard", &msg);
-            Ok(())
-        }
-        "profile" => {
-            asus::apply(vec!["profile".into(), "next".into()])?;
-            let profile = cmd::output(&["asusctl", "profile", "get"])
-                .and_then(|out| {
-                    out.lines()
-                        .find_map(|l| l.strip_prefix("Active profile:"))
-                        .map(|s| s.trim().to_string())
-                })
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "Performance profile".to_string());
-            let icon = match profile.as_str() {
-                "Quiet" => "\u{F032A}",
-                "Performance" => "\u{F04C5}",
+/// Do what's set for a key, saying on screen what changed.
+pub fn trigger(id: &str) -> Result<()> {
+    let k = find(id)?;
+    let done = match resolve(k, &load().keys.remove(id).unwrap_or_default()) {
+        Run::Nothing => Ok(()),
+        Run::Shell(command) => spawn("sh", &["-c", &command]),
+        Run::NextEffect => aura::next().map(|name| osd("keyboard", &format!("Aura: {name}"))),
+        Run::ToggleSlash => lighting::toggle_slash().map(|on| osd("keyboard", if on { "Slash on" } else { "Slash off" })),
+        Run::NextProfile => profiles::next().map(|p| {
+            let icon = match p {
+                profiles::Profile::Quiet | profiles::Profile::LowPower => "\u{F032A}",
+                profiles::Profile::Performance => "\u{F04C5}",
                 _ => "\u{F05D1}",
             };
-            show_osd(icon, &profile);
-            Ok(())
-        }
-        "screenshot" => {
-            Command::new("sh").args(["-c", SCREENSHOT]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-            Ok(())
-        }
-        id => {
-            validate_id(id)?;
-            let cfg = load();
-            let b = binding_for(&cfg, id);
-            if let Some(sh_cmd) = resolve_command(id, &b) {
-                Command::new("sh")
-                    .args(["-c", &sh_cmd])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()?;
-            }
-            Ok(())
-        }
+            osd(icon, p.label());
+        }),
+    };
+    // Nobody sees a key's error output.
+    if let Err(e) = &done {
+        osd("\u{F0026}", &format!("{e:#}"));
     }
+    done
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn does(id: &str, action: &str, command: &str) -> Run {
+        resolve(find(id).unwrap(), &KeyBinding { action: action.into(), command: command.into() })
+    }
+
     #[test]
     fn defaults_and_custom_commands() {
-        let def = KeyBinding { action: "default".into(), command: String::new() };
-        assert_eq!(resolve_command("m1", &def).as_deref(), Some("omarchy-audio-output-volume lower"));
-        assert_eq!(resolve_command("m4", &def).as_deref(), Some("nyx-settings"));
-        assert_eq!(resolve_command("copilot", &def).as_deref(), Some("omarchy-agent"));
+        assert_eq!(does("m1", "default", ""), Run::Shell("omarchy-audio-output-volume lower".into()));
+        assert_eq!(does("m4", "", ""), Run::Shell("nyx-settings --section asus".into()));
+        assert_eq!(does("copilot", "default", ""), Run::Shell("omarchy-agent".into()));
+        assert_eq!(does("m4", "custom", " nyx-files "), Run::Shell("nyx-files".into()));
+        assert_eq!(does("m4", "custom", "   "), Run::Nothing);
+        assert_eq!(does("m4", "none", ""), Run::Nothing);
+        assert_eq!(does("profile", "", ""), Run::NextProfile);
+        assert_eq!(does("aura", "", ""), Run::NextEffect);
+        assert_eq!(does("m3", "slash-toggle", ""), Run::ToggleSlash);
+        assert!(matches!(does("screenshot", "", ""), Run::Shell(c) if c == SCREENSHOT));
+        assert!(find("m9").is_err());
+    }
 
-        let custom = KeyBinding { action: "custom".into(), command: "nyx-files".into() };
-        assert_eq!(resolve_command("m4", &custom).as_deref(), Some("nyx-files"));
-
-        let empty_custom = KeyBinding { action: "custom".into(), command: "   ".into() };
-        assert_eq!(resolve_command("m4", &empty_custom), None);
+    #[test]
+    fn every_action_does_something() {
+        for (id, label, command) in ACTIONS {
+            let inside = matches!(id, "profile-next" | "aura-next" | "slash-toggle" | "none" | "custom");
+            assert!(!label.is_empty() && command.is_empty() == inside, "{id}");
+        }
+        for k in MACRO_KEYS.iter().chain(&FN_KEYS) {
+            assert!(ACTIONS.iter().any(|(id, ..)| *id == k.action), "{}", k.id);
+        }
     }
 
     #[test]
@@ -344,7 +321,6 @@ mod tests {
         let mut cfg = KeysConfig::default();
         cfg.keys.insert("m4".into(), KeyBinding { action: "profile-next".into(), command: String::new() });
         let text = toml::to_string_pretty(&cfg).unwrap();
-        let parsed: KeysConfig = toml::from_str(&text).unwrap();
-        assert_eq!(parsed, cfg);
+        assert_eq!(toml::from_str::<KeysConfig>(&text).unwrap(), cfg);
     }
 }

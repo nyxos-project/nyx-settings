@@ -3,7 +3,7 @@
     {
       "id": "asus",
       "name": "ASUS",
-      "description": "Performance profiles, fan curves, battery charge limit, firmware settings, Aura keyboard lighting, the Slash lightbar and AniMe Matrix.",
+      "description": "Performance profiles, fan curves, battery care, GPU mode, power limits, firmware settings, the laptop's programmable keys, Aura keyboard lighting, the Slash lightbar and AniMe Matrix.",
       "devices": "ASUS ROG, TUF, Zephyrus and other laptops supported by asusctl",
       "repo": "https://github.com/nyxos-project/nyx-settings.git",
       "path": "extensions/asus",

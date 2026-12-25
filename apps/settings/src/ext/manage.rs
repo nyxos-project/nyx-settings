@@ -12,8 +12,8 @@ use std::time::Duration;
 /// The catalog on GitHub. `SETTINGS_EXT_INDEX` (a URL or a file) replaces it, for testing.
 pub const INDEX_URL: &str = "https://raw.githubusercontent.com/nyxos-project/nyx-settings/main/extensions/index.json";
 
-/// Where extensions came from before they moved into the nyx repository.
-const OLD_REPO: &str = "settings-extensions";
+/// Where extensions came from before they moved into this repository.
+const OLD_REPOS: [&str; 4] = ["settings-extensions", "design-nexus/nixe", "design-nexus/nyx", "nyxos-project/nyx"];
 
 /// The catalog this version shipped with, used until (or if) GitHub can't be reached.
 const BUILT_IN: &str = include_str!("../../data/extensions.json");
@@ -164,9 +164,14 @@ pub fn install(id: &str) -> Result<Extension> {
     install_from(&e.repo, &e.path, &e.also, Some(&e.id))
 }
 
-/// Installed from the repository extensions used to live in.
+/// Installed from a repository extensions used to live in.
 fn from_old_repo(ext: &Extension) -> bool {
-    git(&["remote", "get-url", "origin"], Some(&ext.root)).is_ok_and(|u| u.contains(OLD_REPO))
+    git(&["remote", "get-url", "origin"], Some(&ext.root)).is_ok_and(|u| is_old_repo(&u))
+}
+
+fn is_old_repo(url: &str) -> bool {
+    let url = url.trim().trim_end_matches('/').trim_end_matches(".git");
+    OLD_REPOS.iter().any(|old| url.strip_suffix(old).is_some_and(|host| host.ends_with(['/', ':'])))
 }
 
 /// Install `ext` again from where the catalog has it now, keeping the old copy
@@ -199,17 +204,24 @@ pub fn has_update(ext: &Extension) -> Result<bool> {
     if from_old_repo(ext) {
         return Ok(true);
     }
-    let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"], Some(&ext.root))?;
-    git(&["fetch", "--depth", "1", "origin", branch.trim()], Some(&ext.root))?;
-    let rel = ext.dir.strip_prefix(&ext.root).map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
-    let tree = |rev: &str| {
-        let spec = if rel.is_empty() { format!("{rev}^{{tree}}") } else { format!("{rev}:{rel}") };
-        git(&["rev-parse", &spec], Some(&ext.root)).map(|s| s.trim().to_string())
-    };
-    let here = tree("HEAD")?;
+    fetch(ext)?;
+    let here = tree(ext, "HEAD")?;
     // Gone upstream: nothing to update to.
-    let Ok(there) = tree("FETCH_HEAD") else { return Ok(false) };
+    let Ok(there) = tree(ext, "FETCH_HEAD") else { return Ok(false) };
     Ok(here != there)
+}
+
+/// Fetch just the newest commit of the branch it's on.
+fn fetch(ext: &Extension) -> Result<()> {
+    let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"], Some(&ext.root))?;
+    git(&["fetch", "--depth", "1", "origin", branch.trim()], Some(&ext.root)).map(|_| ())
+}
+
+/// The extension's own folder at a commit; an error when it isn't there.
+fn tree(ext: &Extension, rev: &str) -> Result<String> {
+    let rel = ext.dir.strip_prefix(&ext.root).map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+    let spec = if rel.is_empty() { format!("{rev}^{{tree}}") } else { format!("{rev}:{rel}") };
+    git(&["rev-parse", "--verify", "--quiet", &spec], Some(&ext.root)).map(|s| s.trim().to_string())
 }
 
 /// Pull the latest version and set it up again. Returns whether anything changed.
@@ -224,8 +236,10 @@ pub fn update(ext: &Extension) -> Result<bool> {
     // Fetch just the newest commit and move to it. A `pull` in this shallow,
     // partial checkout fails once more than one commit has landed upstream.
     // Untracked build output (bin/, target/, vendor/) is left alone.
-    let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"], Some(&ext.root))?;
-    git(&["fetch", "--depth", "1", "origin", branch.trim()], Some(&ext.root))?;
+    fetch(ext)?;
+    if tree(ext, "FETCH_HEAD").is_err() {
+        bail!("{} isn't where it was installed from any more; remove it and install it again", ext.manifest.name);
+    }
     git(&["reset", "--hard", "FETCH_HEAD"], Some(&ext.root))?;
     let after = git(&["rev-parse", "HEAD"], Some(&ext.root)).unwrap_or_default();
     let changed = before != after;
@@ -354,6 +368,23 @@ mod tests {
     }
 
     #[test]
+    fn knows_the_old_addresses() {
+        for url in [
+            "https://github.com/design-nexus/nixe.git\n",
+            "https://github.com/design-nexus/nyx",
+            "git@github.com:nyxos-project/nyx.git",
+            "https://github.com/design-nexus/settings-extensions/",
+        ] {
+            assert!(is_old_repo(url), "{url}");
+        }
+        for e in parse_index(BUILT_IN).unwrap() {
+            assert!(!is_old_repo(&e.repo), "{} is in the catalog", e.repo);
+        }
+        assert!(!is_old_repo("https://github.com/someone/nyx-fork.git"));
+        assert!(!is_old_repo("https://github.com/my-design-nexus/nyx.git"));
+    }
+
+    #[test]
     fn index_defaults() {
         let l = parse_index(r#"{"extensions":[{"id":"x","name":"X","repo":"https://example.com/x.git"}]}"#).unwrap();
         assert_eq!(l[0].icon, "application-x-addon-symbolic");
@@ -444,6 +475,18 @@ mod tests {
         assert!(std::fs::read_to_string(e.dir.join("demo.sh")).unwrap().contains("# v3"));
         assert!(e.dir.join("bin-output").exists(), "untracked build output survives");
         assert!(!update(&e).unwrap());
+        // Moved out of the repository: the installed copy is left as it is.
+        std::fs::remove_dir_all(&ext).unwrap();
+        assert!(
+            Command::new("git")
+                .args(["-C", &r, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "gone"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(!has_update(&e).unwrap());
+        assert!(update(&e).unwrap_err().to_string().contains("isn't where it was installed from"));
+        assert!(e.dir.join("demo.sh").exists() && load(&e.root).is_ok(), "still works");
         remove(&e).unwrap();
         assert!(!e.root.exists());
         unsafe {

@@ -15,7 +15,7 @@ Hardware-specific pages appear when matching hardware is found.
 
 | Extension | Works with | Needs |
 | --- | --- | --- |
-| `asus` | ASUS ROG, TUF and Zephyrus laptops: performance profiles, fan curves, charge limit, GPU mode, firmware settings, Aura lighting, Slash, AniMe Matrix | `asusctl` |
+| `asus` | ASUS ROG, TUF and Zephyrus laptops: performance profiles, fan curves, charge limit, battery health, GPU mode, power limits, firmware settings, the M1–M4, Copilot and Fn keys, Aura lighting, Slash, AniMe Matrix | `asusctl` |
 | `laptop` | Laptops of other brands (ThinkPad, Dell, Framework, HP, LG, Lenovo…): battery health and charge limits, power profile, keyboard light, microphone and camera switches | — |
 | `logitech` | Logitech mice and keyboards: battery, pointer speed, scrolling, SmartShift, thumb wheel, buttons, backlight, Easy-Switch, lighting | — |
 | `razer` | Razer mice, keyboards and headsets: DPI, polling rate, battery, sleep time, lighting | OpenRazer |
