@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install Nyx apps.
 #
-#   curl -fsSL https://raw.githubusercontent.com/design-nexus/nyx/main/install.sh | bash -s -- music pdf
-#   curl -fsSL https://raw.githubusercontent.com/design-nexus/nyx/main/install.sh | bash -s -- all
+#   curl -fsSL https://raw.githubusercontent.com/nyxos-project/nyx-settings/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/nyxos-project/nyx-settings/main/install.sh | bash -s -- --gear
 #
 # Apps: settings contacts tasks torrents pdf notepad music media-player theater chat fonts archive office photos glimpse store git passwords weather news capture pulse
 # Options:
@@ -119,7 +119,10 @@ fi
 # ---------- Source ----------
 here=""
 [[ -n ${BASH_SOURCE[0]:-} && -f ${BASH_SOURCE[0]} ]] && here=$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-work=$(mktemp -d)
+# In the cache folder, not /tmp: a build is over 1 GB, and /tmp is held in memory.
+cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+mkdir -p "$cache"
+work=$(mktemp -d -p "$cache" nyx-settings-install.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 locked=(--locked)
 # A release built by CI, for an app: its tag, or nothing.
@@ -151,8 +154,8 @@ if [[ -n $here && -f $here/.prebuilt ]]; then
   prebuilt=true
 elif [[ -n $here && -f $here/Cargo.toml && -d $here/crates ]]; then
   src=$here
-elif [[ ${NYX_BUILD:-} != 1 ]] && tags=$(for a in "${apps[@]}"; do t=$(release_tag "$a"); [[ -n $t ]] || exit 1; echo "$t"; done); then
-  # Every app asked for has a release: unpack them over one another, no build.
+elif [[ ${NYX_RELEASE:-} == 1 ]] && tags=$(for a in "${apps[@]}"; do t=$(release_tag "$a"); [[ -n $t ]] || exit 1; echo "$t"; done); then
+  # Only when asked for (NYX_RELEASE=1): releases can be far behind main.
   say "Fetching ${apps[*]}"
   src="$work/src"
   mkdir -p "$src"

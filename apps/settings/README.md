@@ -178,8 +178,8 @@ curl -fsSL https://raw.githubusercontent.com/nyxos-project/nyx-settings/main/ins
 
 ## Install
 
-**One line** (downloads the latest release, or builds from source if there
-isn't a prebuilt one for your machine):
+**One line** (builds the current version, which takes a few minutes; run it again
+to update):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nyxos-project/nyx-settings/main/install.sh | bash
@@ -201,8 +201,8 @@ cd nyx-settings
 ```
 
 Everything installs into your home directory (`~/.local/bin/nyx-settings`, plus a
-launcher entry and icon). Nothing needs root, except installing Rust if you
-build from source and don't have it.
+launcher entry and icon). Only installing Rust and other packages you don't
+have yet needs your password.
 
 **Optional:** `sudo pacman -S lsp-plugins-lv2` adds the limiter that lets the
 preamp go up to +24 dB safely. Without it, the preamp is capped lower.
