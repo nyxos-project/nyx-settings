@@ -173,10 +173,6 @@ window.settings-window button.tp-link {
   padding: 4px 6px;
 }
 
-.tp-more-note {
-  margin: 8px 4px 0;
-}
-
 .in-more > .settings-card + .group-title {
   margin-top: 14px;
 }

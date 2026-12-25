@@ -523,7 +523,7 @@ pub fn build(page: &Page) {
     widgets::keywords("right click bottom right corner two fingers clickfinger");
 
     // The rarer ones, a level down.
-    let (more_box, open_more) = more_page("More tapping and clicking", 480);
+    let (more_box, open_more) = more_page("More tapping and clicking", 540);
     let card = more_card(&more_box, "");
     card.append(&tiled(
         hypr_choice_typed(
@@ -547,7 +547,7 @@ pub fn build(page: &Page) {
         hypr_choice_typed(
             "input.touchpad.drag_3fg",
             "Three-finger drag",
-            "Move windows and selections by dragging with three fingers, no click needed.",
+            "Drag without clicking. Swipes with as many fingers stop working.",
             opts(&[("0", "Off"), ("1", "Three fingers"), ("2", "Four fingers")]),
             true,
         ),
@@ -558,7 +558,6 @@ pub fn build(page: &Page) {
         "group-note",
     );
     note.set_wrap(true);
-    note.add_css_class("tp-more-note");
     more_box.append(&note);
     let (r, _) =
         widgets::nav_row(Some("view-more-symbolic"), "More", "Drag lock, middle-click, three-finger drag", "", move || {
@@ -694,6 +693,5 @@ fn swipe_feel(content: &gtk::Box) {
     let note =
         widgets::label("These apply to swipes that follow your fingers; Next workspace jumps one at a time.", "group-note");
     note.set_wrap(true);
-    note.add_css_class("tp-more-note");
     content.append(&note);
 }

@@ -32,6 +32,11 @@ window.settings-window .subpage-body .group-note:first-child {
   margin-top: 0;
 }
 
+/* A note under a card belongs to it, but doesn't touch it. */
+window.settings-window .settings-card + .group-note {
+  margin-top: 10px;
+}
+
 window.settings-window .settings-card {
   padding: 0;
 }
