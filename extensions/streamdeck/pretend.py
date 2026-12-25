@@ -47,10 +47,10 @@ def k(icon, label, **action):
 WORK = [
     k(0xF018D, "Terminal", exec="xdg-terminal-exec"), k(0xF024B, "Files", exec="nautilus --new-window"),
     k(0xF059F, "Browser", exec="firefox"), k(0xF040A, "Play", media="play-pause"), k(0xF04AD, "Next", media="next"),
-    k(0xF0100, "Shot", exec="omarchy-cmd-screenshot", confirm=True),
+    k(0xF0100, "Shot", exec="omarchy-capture-screenshot", confirm=True),
     k(0xF036D, "Mute", exec="wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),
     k(0xF0594, "DND", exec="makoctl mode -t do-not-disturb"), k(0xF033E, "Lock", exec="loginctl lock-session"),
-    k(0xF003B, "Apps", exec="omarchy-launch-walker"), {}, k(0xF0142, "Page 2", page="Page 2"),
+    k(0xF003B, "Apps", exec="omarchy-menu toggle apps"), {}, k(0xF0142, "Page 2", page="Page 2"),
 ]
 WORK_2 = [k(0xF0E09, "Wallpaper", exec="omarchy-theme-bg-next"), k(0xF057E, "Volume", keys="VOLUMEUP"),
           {}, {}, {}, {}, {}, {}, {}, {}, {}, k(0xF0141, "Back", page="back")]
@@ -227,7 +227,7 @@ keys = [
   { label = "Browser", exec = "firefox" },
   { label = "Play", media = "play-pause" },
   { label = "Next", media = "next" },
-  { label = "Shot", exec = "omarchy-cmd-screenshot" },
+  { label = "Shot", exec = "omarchy-capture-screenshot" },
   { label = "Mute", keys = "SUPER+M" },
   {}, {}, {},
   { label = "DND", exec = "makoctl mode -t do-not-disturb" },

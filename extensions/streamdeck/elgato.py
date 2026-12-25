@@ -50,7 +50,7 @@ keys = [
   { label = "Browser", exec = "omarchy-launch-browser" },
   { label = "Play", media = "play-pause" },
   { label = "Next", media = "next" },
-  { label = "Screenshot", exec = "omarchy-cmd-screenshot" },
+  { label = "Screenshot", exec = "omarchy-capture-screenshot" },
 ]
 """
 
@@ -122,11 +122,6 @@ def pages():
 
 def setup_rows():
     rows = []
-    if os.environ.get("SETTINGS_PLATFORM") == "nyxos":
-        if not library_ready() or not os.path.exists(UDEV_RULE):
-            rows.append({"kind": "info", "title": "Stream Deck setup is unavailable in Settings on NyxOS",
-                         "desc": "Elgato Stream Deck needs its Python library and device access configured on the system."})
-        return rows
     if not library_ready():
         rows.append({"kind": "button", "key": "elgato-install", "title": "Install what it needs",
                      "desc": "The Stream Deck library (from the AUR) and helpers for shortcuts and media keys. Opens a terminal.",
@@ -329,8 +324,6 @@ def unit_text():
 
 
 def set_value(state, key, value, start_terminal):
-    if os.environ.get("SETTINGS_PLATFORM") == "nyxos" and key in ("elgato-install", "elgato-access"):
-        raise SystemExit("Elgato Stream Deck setup is unavailable in Settings on NyxOS")
     if key == "elgato-install":
         helper = "yay" if shutil.which("yay") else "paru" if shutil.which("paru") else None
         if not helper:

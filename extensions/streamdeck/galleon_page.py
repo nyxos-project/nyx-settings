@@ -380,9 +380,6 @@ def setup_rows(env):
     missing = env.missing()
     if not missing:
         return []
-    if os.environ.get("SETTINGS_PLATFORM") == "nyxos":
-        return [{"kind": "info", "title": "Dependencies must be installed on NyxOS",
-                 "desc": "Missing " + ", ".join(missing)}]
     return [env.job_row("g-needs", "Install what it needs",
                         f"<tt>{' '.join(missing)}</tt>, for the pictures on the keys and what's playing. Opens a terminal.",
                         "Install…", "galleon-needs", "Installing", "system-software-install-symbolic")]
@@ -563,9 +560,6 @@ def access_row(env):
     if env.access_ready():
         return {"kind": "info", "title": "Allow the deck and typing", "icon": "channel-secure-symbolic",
                 "desc": "The deck and the virtual keyboard can be used by you", "value": "Allowed"}
-    if os.environ.get("SETTINGS_PLATFORM") == "nyxos":
-        return {"kind": "info", "title": "Device access needs system configuration",
-                "desc": "The deck needs a udev rule and access to uinput."}
     return env.job_row("g-access", "Allow the deck and typing",
                        f"Installs <tt>{UDEV_RULE}</tt> and loads <tt>uinput</tt>. Asks for your password once, in a terminal.",
                        "Allow…", "galleon-access", "Allowing", "channel-secure-symbolic")
@@ -704,7 +698,7 @@ STARTER_PROFILE = {
             {"icon": "\U000F059F", "label": "Browser", "exec": "omarchy-launch-browser"},
             {"icon": "\U000F040E", "label": "Play", "media": "play-pause"},
             {"icon": "\U000F04AD", "label": "Next", "media": "next"},
-            {"icon": "\U000F0100", "label": "Shot", "exec": "omarchy-cmd-screenshot"},
+            {"icon": "\U000F0100", "label": "Shot", "exec": "omarchy-capture-screenshot"},
             {}, {}, {}, {}, {},
             {"icon": "\U000F004D", "label": "back", "page": "back", "fg": "accent"}]},
     ],
@@ -754,8 +748,6 @@ def set_cfg(env, table, key, value, remove=False):
 def set_value(env, key, value):
     if key == "g-run":
         return set_run(env, value == "true")
-    if os.environ.get("SETTINGS_PLATFORM") == "nyxos" and key in ("g-needs", "g-access"):
-        raise SystemExit("Set up dependencies and device access in the NyxOS system configuration")
     if key == "g-needs":
         if not shutil.which("pacman") and not env.pretend:
             raise SystemExit("Install these yourself: " + " ".join(NEEDS))
