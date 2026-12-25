@@ -1,10 +1,7 @@
 # Configuration: defaults, your changes, devices and capabilities
 
 How Nyx Settings and the desktop's components decide what a setting is, what shows,
-and what happens to a device's settings when it's unplugged. Handoff 09 set this up;
-the audit behind it is in
-[nyxos/docs/audit](https://github.com/design-nexus/nyxos/tree/main/docs/audit)
-(`settings-audit.md`, `desktop-defaults.md`).
+and what happens to a device's settings when it's unplugged.
 
 ## Who owns what
 
@@ -21,31 +18,22 @@ that writes its authoritative value:
 | Shell behaviour (focus, per-screen components, overlays, shortcuts) | Shell Core | `shell` domain, through Shell Core's socket |
 | Notifications | nyx-notifyd | `notifications.db`, over the `notifications` domain's defaults |
 | Theme | Theme Engine | `~/.config/nyx/theme.toml`, over the `appearance` domain's `theme` |
-| Idle and lock times | NyxOS idle | `idle` domain |
-| System settings (hostname, packages, services, users…) | System Manager | `/etc/nyxos/overrides/system.json`, through `nyx-system` |
+| Screensaver and lock times | Omarchy's shell | `idle` in `~/.config/omarchy/shell.json` |
+| Screen-off and sleep times | Settings' idle service | `~/.config/nyx-settings/away-idle.toml` |
+| System settings (hostname, packages, services, users…) | the system's own files | changed through `nyx-settings-helper` |
 | App-specific settings (Chat personas, Vault…) | each app | each app |
 
 ## Domains and layers
 
-A domain is a file name in three layers, merged key by key (`nyx-config`, in
-nyx-system):
-
-1. `/etc/nyxos/defaults/DOMAIN.toml`: NyxOS's defaults, from `nyxos/defaults/` and
-   the NixOS modules. Read-only.
-2. `/etc/nyxos/overrides/DOMAIN.toml`: an administrator's defaults for everyone,
-   written by the System Manager (`SetDefault`, polkit).
-3. `~/.config/nyx/DOMAIN.toml`: the user's, holding **only what they changed**.
-
-Below all three is the component's own built-in value. On Omarchy only the user's layer
-exists.
+A domain is a file name, `~/.config/nyx/DOMAIN.toml`, holding **only what the user
+changed**. Below it is the component's own built-in value. `nyx-config` can also merge
+read-only defaults and an administrator's under the user's file; Omarchy has neither.
 
 What wins, highest first:
 
 1. the user's own value;
 2. a device's own setting (a display's scale, a mouse's speed);
-3. the administrator's;
-4. NyxOS's default;
-5. the component's built-in value.
+3. the component's built-in value.
 
 A component reads its domain with `nyx_config::Store`:
 
@@ -59,20 +47,15 @@ store.save(&nyx_config::table_of(&config))?;                 // only what differ
 let _watch = store.watch(|| { /* any layer changed */ })?;   // feature "watch"
 ```
 
-- **Writing only what differs** means a value the user never touched follows NyxOS's
-  default when an update changes it. Values the user set stay.
+- **Writing only what differs** means a value the user never touched follows the
+  component's default when an update changes it. Values the user set stay.
 - **Schema.** The user's file carries `schema = N`. An older file is copied to
   `DOMAIN.toml.vN.bak` and migrated; `drop_defaults` turns a file that held every
-  setting into one with only the changes. The component owns its schema: Settings and
-  `nyx plugin` set or reset single keys through `nyx_config::Layers` and never stamp
-  one.
+  setting into one with only the changes. The component owns its schema: Settings
+  sets or resets single keys through `nyx_config::Layers` and never stamps one.
 - **Broken files.** A user file that isn't TOML is kept as `DOMAIN.toml.broken-<time>`,
-  and the other layers still load. A defaults file that's broken is reported and
-  skipped.
-- **Watching.** `Store::watch` sees all three folders, and `/etc/static`, which a NixOS
-  switch replaces without touching `/etc/nyxos/defaults/*` themselves.
-- **Reset** removes the user's key: `Store::reset(key)`, or `nyx-system config reset
-  DOMAIN KEY` from a terminal. `Store::explain(key)` says what's in effect, where it
+  and the defaults still load.
+- **Reset** removes the user's key: `Store::reset(key)`. `Store::explain(key)` says what's in effect, where it
   comes from, and what a reset leaves. The Assistant asks the same through Settings'
   read-only `settings.value` tool.
 
@@ -81,14 +64,9 @@ rules: backed up before an upgrade, set aside when broken.
 
 ### Hyprland
 
-NyxOS's Hyprland defaults are data, `nyxos/defaults/hyprland.toml`, rendered into each
-user's `hyprland.lua` by `modules/home/hyprland.nix` and installed as
-`/etc/nyxos/defaults/hyprland.toml`. Settings' `settings.lua` loads last, so its values
-win, and a row's reset removes the key from `state.json`.
-
-Hyprland refuses a gesture that an earlier one shadows. So Settings reads the shipped
-`[[gestures]]` and unsets each one on the same fingers and direction before setting its
-own.
+Settings' `settings.lua` loads last, after Omarchy's defaults and the user's own files,
+so its values win, and a row's reset removes the key from `state.json`. It loads the
+files device extensions keep in `~/.config/hypr/extensions/` before its own shortcuts.
 
 ## Capabilities
 
@@ -115,8 +93,7 @@ In Settings:
 - **Pages.** Each `Section` lists its `needs`. Only sidebar entries that come or go are
   redrawn. A page whose capability goes while it's open stays, saying so, with its
   settings kept.
-- **Controls.** `capability::bind(widget, &[ids])` makes a control follow a capability.
-  `capability::rebuild_on(&[ids], page)` redraws a page whose rows depend on hardware
+- **Controls.** `capability::rebuild_on(&[ids], page)` redraws a page whose rows depend on hardware
   coming and going (a fingerprint reader, a keyboard light).
 - **Live pages** (Wi-Fi, Bluetooth, Sound, Power, Services, Displays) redraw when
   NetworkManager, BlueZ, PipeWire, udev or systemd announce a change (`live.rs`).
@@ -134,7 +111,7 @@ when it returns. Never-configured devices aren't remembered.
 | Mouse | Hyprland device name | `state.json` `devices` | `hl.device` by name |
 | Sound device | PipeWire `node.name` | `~/.config/nyx-settings/audio-devices.toml` | a WirePlumber rule (`wireplumber.conf.d/51-nyx-settings.conf`) |
 | Bluetooth | BlueZ address | none in Settings: BlueZ keeps the pairing and lists paired devices, connected or not | BlueZ |
-| Drive | filesystem UUID, only with a configured mount | the mount table / `system.json` | the mount |
+| Drive | filesystem UUID, only with a configured mount | the mount table | the mount |
 
 - **The index.** `nyx-devices` keeps `~/.config/nyx/devices.json`: each device's name,
   what its subsystem matches it by, and when and on which port it was last seen. The
@@ -155,10 +132,9 @@ when it returns. Never-configured devices aren't remembered.
 ## Theme
 
 `theme.toml` names a system theme only when the user chose one. Otherwise the theme
-engine takes `theme` from the `appearance` domain (an administrator's, else NyxOS's),
+engine follows Omarchy's theme,
 else Catppuccin Mocha. A theme written at a user's first login is taken out once, and
-Reset goes back to following the default. `nyx-themed` watches the appearance layers,
-so a new default arrives at once.
+Reset goes back to following the default.
 
 ## Tests
 

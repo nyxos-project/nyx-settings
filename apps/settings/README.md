@@ -1,4 +1,4 @@
-# Omarchy Settings
+# Settings
 
 A native control panel for [Omarchy](https://omarchy.org). One clean, searchable
 window for everything you'd otherwise change by editing Lua files.
@@ -6,29 +6,30 @@ window for everything you'd otherwise change by editing Lua files.
 ![Settings: Sound, with the 9-band equalizer and preamp](docs/audio.png)
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/design-nexus/nyx-settings/main/install.sh | bash -s -- settings
+curl -fsSL https://raw.githubusercontent.com/nyxos-project/nyx-settings/main/install.sh | bash
 ```
 
 ## Features
 
-- **Home**: Settings opens on an overview of this computer: model, Omarchy,
-  kernel and Hyprland versions, and uptime; gauges for processor, memory, disk,
-  battery and temperature; live charts of the last minute of processor, memory,
-  network and per-core use; every disk and the installed package count. It also
-  lists every update waiting to be installed (Omarchy, packages, the AUR and
-  firmware) with a one-click **Update now**, and shows the count in the sidebar.
-  Quick settings at the top switch Do not disturb and the power profile.
-  To open on the last page shown instead, see Appearance → Settings window.
+- **Home**: Settings opens on an overview of this computer: model, Omarchy, kernel and
+  Hyprland versions, and uptime; gauges for processor, memory, disk, battery and
+  temperature; live charts of the last minute of processor, memory, network and
+  per-core use; every disk and the installed package count. It also lists every
+  update waiting to be installed (system packages and firmware) with a one-click
+  **Update now**, and shows the count in the sidebar. Quick settings at the top
+  switch Do not disturb and the power profile. To open on the last page shown
+  instead, see Appearance → Settings window.
 
   ![Settings: Home](docs/home.png)
 
-- **Organized and searchable**: pages are grouped into Connections, Hardware,
-  Personalization, Desktop, Input, Accounts, Assistant (when Nyx Assistant is
-  installed) and System. Each group of settings
-  sits on one card, and less-used groups fold away until you open them.
+- **Organized and searchable**: the sidebar has thirteen categories, each in its own
+  colour: Accounts, Appearance, Displays, Desktop, Input, Network, Sound, Power,
+  Security, Apps & Defaults, AI, Storage & Backup and System. A category's pages are
+  tabs across the top of the page. Each group of settings sits on one card, and
+  less-used groups open a level down.
   <kbd>Ctrl</kbd>+<kbd>F</kbd> searches every setting on
   every page, by its own words or everyday ones ("volume", "hotkeys",
-  "wifi"), with a count per page in the sidebar; <kbd>↑</kbd>/<kbd>↓</kbd> go
+  "wifi"), with a count per section in the sidebar and per page on its tab; <kbd>↑</kbd>/<kbd>↓</kbd> go
   through the results. <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (or the
   mouse's side buttons) go back and forward between pages.
 - **Stays current**: Wi-Fi, Bluetooth, Sound, Power, Displays, Printers,
@@ -82,6 +83,12 @@ curl -fsSL https://raw.githubusercontent.com/design-nexus/nyx-settings/main/inst
   or a Windows PC; the password is kept in a root-only file), NFS shares and
   folders on another computer over SSH, each mounted when first opened so a
   missing network never holds up starting. Each one shows whether it's mounted.
+- **Sharing**: [Nyx Share](https://github.com/design-nexus/nyx-share)'s
+  settings, through its service: whether this computer is visible to nearby
+  devices, its name, receive folder and Tailscale discovery; your saved
+  computers and whether they're trusted; NAS folders (passwords go to the
+  keyring); and which destinations the Share Sheet offers, pinned, hidden and in
+  what order.
 - **Bar layout**: drag widgets to reorder them or move them between the left,
   center and right sections; add widgets, remove them, and add as many
   **spacers** as you like, each with its own width.
@@ -94,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/design-nexus/nyx-settings/main/inst
     cursor;
   - tiling and workspaces, keyboard shortcuts (add your own, edit them, switch
     any off, all listed by kind with a filter, and a warning when keys are
-    already taken), lock screen and idle, and a night light schedule;
+    already taken), lock screen, screen-off and sleep times, and a night light schedule;
   - keyboard layouts and Caps Lock, mouse settings (per-device too), and
     displays (with a 15-second "keep these settings?" safety revert; with
     two or more, drag them into place and **Identify** them);
@@ -107,18 +114,22 @@ curl -fsSL https://raw.githubusercontent.com/design-nexus/nyx-settings/main/inst
     Users;
   - **network**: DNS provider, Wi-Fi band, firewall (ufw, with its rules listed), Tailscale, NordVPN,
     and a speed test;
-  - **time & language**: time zone, automatic time, system language and
-    the computer's name;
-  - **boot & login**: boot and login screen themes, hibernation, snapshots and
-    the boot menu;
-  - **software**: web apps and terminal apps, package search, Omarchy's app
-    installers, the update channel and maintenance tools;
+  - **time & language**: the time zone on a map with other cities' times, automatic
+    time or setting it by hand, language, formats, keyboard and the computer's name;
+  - **boot & sign-in**: a theme each for the boot and sign-in screens, automatic
+    sign-in, hibernation, snapshots and how long the boot menu waits;
+  - **software**: what's installed for you and for everyone, web apps and terminal
+    apps, package search, Omarchy's app installers, the update channel and
+    maintenance tools;
+  - **updates**: system packages, apps, developer tools and firmware, each with its
+    own policy, a daily check, a history and the snapshots to go back to;
   - **startup & rules**: programs that start with the session, plus window and
     layer rules;
   - **capture & tools**: screenshots, screen recording, reminders, weather and
     dictation;
-  - **services and printers**: start, stop and enable background services, and
-    add printers;
+  - **services and printers**: turn Bluetooth, printing, remote login, Docker,
+    Tailscale and others on or off, start and stop any background service, and add
+    printers;
   - the lid, power button and hibernate delay (Power), the built-in screen
     (Displays), and touchpad / touchscreen switches (Trackpad).
 - **Nyx Assistant**, when installed: start and stop it; wake word,
@@ -169,25 +180,25 @@ curl -fsSL https://raw.githubusercontent.com/design-nexus/nyx-settings/main/inst
 isn't a prebuilt one for your machine):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/design-nexus/nyx-settings/main/install.sh | bash -s -- settings
+curl -fsSL https://raw.githubusercontent.com/nyxos-project/nyx-settings/main/install.sh | bash
 ```
 
 To also add a gear button to the Omarchy bar (left-click opens Settings,
 right-click opens Sound):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/design-nexus/nyx-settings/main/install.sh | bash -s -- settings --gear
+curl -fsSL https://raw.githubusercontent.com/nyxos-project/nyx-settings/main/install.sh | bash -s -- --gear
 ```
 
 **From source:**
 
 ```sh
-git clone https://github.com/design-nexus/nyx-settings.git
+git clone https://github.com/nyxos-project/nyx-settings.git
 cd nyx-settings
 ./install.sh          # add --gear for the bar button
 ```
 
-Everything installs into your home directory (`~/.local/bin/settings`, plus a
+Everything installs into your home directory (`~/.local/bin/nyx-settings`, plus a
 launcher entry and icon). Nothing needs root, except installing Rust if you
 build from source and don't have it.
 
@@ -222,9 +233,9 @@ Settings never parses or rewrites your own config files:
   reset button that hands the value back to your own config or Omarchy's
   default.
 - **Saved state**: `~/.config/nyx-settings/state.json`. The generated file is always
-  rebuilt from this. How NyxOS's defaults, your changes, remembered devices and
+  rebuilt from this. How the defaults, your changes, remembered devices and
   what this computer can do fit together is in
-  [docs/configuration.md](https://github.com/design-nexus/nyx-settings/blob/main/docs/configuration.md).
+  [docs/configuration.md](https://github.com/nyxos-project/nyx-settings/blob/main/docs/configuration.md).
 - **Keyboard backlight timeout**: a small user service, `settings-kbd-idle`, that
   asks the compositor when there's been no input (the Wayland idle-notify
   protocol). It exists only while a timeout is set.
@@ -245,6 +256,12 @@ Settings never parses or rewrites your own config files:
   a terminal.
 - **Nyx Assistant** settings go through its own `nyx-assistant config set`, which
   checks each value, keeps the comments in its `config.toml` and reloads it.
+- **System changes** (users, time, services, the firewall, printers, boot and sign-in)
+  go through one small root helper, `nyx-settings-helper`, which takes a fixed list of
+  requests and asks for your password. Pages that change several things at once collect
+  them in a bar that shows each one before and after, and apply together.
+- **Device keys**: an extension can add its own keys in `~/.config/hypr/extensions/`,
+  which `settings.lua` loads before the shortcuts set in Settings.
 - **Omarchy features** (themes, fonts, the bar, idle, night light, default apps,
   plugins) are changed through Omarchy's own commands and config.
 
@@ -300,6 +317,9 @@ cargo clippy -- -D warnings
 It's built with Rust and gtk4-rs, and doesn't use libadwaita. Each sidebar page
 is one file in `src/sections/`, and the Hyprland and audio logic lives in
 `src/backend/`.
+
+The pages that work on the system (time and language, services, software, updates, boot
+and sign-in, users, the lock screen) and the sidebar they sit in are in `src/platform/`.
 
 ## License
 
