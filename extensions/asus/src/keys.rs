@@ -13,11 +13,12 @@ const KEYS: [(&str, &str, &str); 5] = [
     ("m2", "M2", "Above F2 (default: Volume up)"),
     ("m3", "M3", "Above F3 (default: Mute microphone)"),
     ("m4", "M4 (ROG)", "Above F4 (default: ASUS Settings)"),
-    ("copilot", "Copilot", "Next to Right Alt (default: Nyx Assistant)"),
+    ("copilot", "Copilot", "Next to Right Alt (default: your coding agent)"),
 ];
 
-const PRESETS: [(&str, &str); 14] = [
+const PRESETS: [(&str, &str); 15] = [
     ("default", "Default"),
+    ("agent", "Coding agent"),
     ("assistant", "Nyx Assistant"),
     ("volume-down", "Volume down"),
     ("volume-up", "Volume up"),
@@ -54,8 +55,36 @@ pub fn hypr_extension_file() -> PathBuf {
     paths::config_home().join("hypr").join("extensions").join("asus.lua")
 }
 
+/// What a Hyprland config line binds the Copilot key to (`o.bind(KEYS, NAME, COMMAND)`).
+fn copilot_command(config: &str) -> Option<String> {
+    config.lines().map(str::trim).filter(|l| !l.starts_with("--") && l.contains("code:201\"")).find_map(|l| {
+        let args: Vec<&str> = l.strip_prefix("o.bind(").or_else(|| l.strip_prefix("o.rebind("))?.split('"').collect();
+        // "keys", "name", "command" are every other piece.
+        let command = args.get(5)?.trim();
+        (args.len() == 7 && args[4].trim() == "," && !command.is_empty() && !command.contains('\\')).then(|| command.to_string())
+    })
+}
+
+/// The first time, the Copilot key keeps doing what your own Hyprland files have it do.
+fn keep_copilot() {
+    if config_file().exists() {
+        return;
+    }
+    let Ok(files) = std::fs::read_dir(paths::config_home().join("hypr")) else { return };
+    let command = files
+        .flatten()
+        .filter(|f| f.path().extension().is_some_and(|e| e == "lua"))
+        .find_map(|f| copilot_command(&std::fs::read_to_string(f.path()).ok()?));
+    if let Some(command) = command {
+        let mut cfg = KeysConfig::default();
+        cfg.keys.insert("copilot".into(), KeyBinding { action: "custom".into(), command });
+        let _ = save(&cfg);
+    }
+}
+
 /// Write `~/.config/hypr/extensions/asus.lua` if missing or out of date.
 pub fn sync_hypr(reload: bool) -> Result<()> {
+    keep_copilot();
     let exe = std::env::current_exe()?;
     let exe_str = exe.display().to_string().replace('\\', "\\\\").replace('"', "\\\"");
     let content = format!(
@@ -70,7 +99,8 @@ pub fn sync_hypr(reload: bool) -> Result<()> {
          hl.bind(\"XF86Launch1\", hl.dsp.exec_cmd(\"{exe_str} trigger m4\"), {{ description = \"ROG M4\" }})\n\
          hl.bind(\"XF86Launch3\", hl.dsp.exec_cmd(\"{exe_str} trigger aura\"), {{ locked = true, description = \"Aura effect\" }})\n\
          hl.bind(\"XF86Launch4\", hl.dsp.exec_cmd(\"{exe_str} trigger profile\"), {{ locked = true, description = \"Performance profile\" }})\n\
-         hl.bind(\"SUPER + SHIFT + S\", hl.dsp.exec_cmd(\"nyx-capture --capture\"), {{ description = \"Screenshot\" }})\n\
+         hl.unbind(\"SUPER + SHIFT + S\")\n\
+         hl.bind(\"SUPER + SHIFT + S\", hl.dsp.exec_cmd(\"{exe_str} trigger screenshot\"), {{ description = \"Screenshot\" }})\n\
          hl.unbind(\"SUPER + SHIFT + F23\")\n\
          hl.unbind(\"SUPER + SHIFT + code:201\")\n\
          hl.bind(\"SUPER + SHIFT + code:201\", hl.dsp.exec_cmd(\"{exe_str} trigger copilot\"), {{ repeating = true, description = \"Copilot key\" }})\n"
@@ -181,20 +211,24 @@ pub fn default_action(id: &str) -> &'static str {
         "m2" => "volume-up",
         "m3" => "mic-mute",
         "m4" => "settings",
-        "copilot" => "assistant",
+        "copilot" => "agent",
         _ => "settings",
     }
 }
+
+/// Nyx Capture where it's installed, else Omarchy's.
+const SCREENSHOT: &str = "if command -v nyx-capture >/dev/null; then nyx-capture --capture; else omarchy-capture-screenshot; fi";
 
 /// Resolve an action id (including `"default"`) to a shell command.
 pub fn resolve_command(id: &str, b: &KeyBinding) -> Option<String> {
     let action = if b.action.is_empty() || b.action == "default" { default_action(id) } else { b.action.as_str() };
     let cmd = match action {
+        "agent" => "omarchy-agent",
         "assistant" => "nyx-assistant ptt-start",
-        "volume-down" => "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-",
-        "volume-up" => "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+",
-        "mute" => "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
-        "mic-mute" => "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle",
+        "volume-down" => "omarchy-audio-output-volume lower",
+        "volume-up" => "omarchy-audio-output-volume raise",
+        "mute" => "omarchy-audio-output-volume mute-toggle",
+        "mic-mute" => "omarchy-audio-input-mute",
         "profile-next" => "asusctl profile next",
         "aura-next" => "asusctl aura effect --next-mode",
         "slash-toggle" => {
@@ -205,7 +239,7 @@ pub fn resolve_command(id: &str, b: &KeyBinding) -> Option<String> {
             }
         }
         "kbd-next" => "asusctl leds next",
-        "screenshot" => "nyx-capture --capture",
+        "screenshot" => SCREENSHOT,
         "terminal" => "xdg-terminal-exec",
         "settings" => "nyx-settings",
         "custom" => {
@@ -217,17 +251,17 @@ pub fn resolve_command(id: &str, b: &KeyBinding) -> Option<String> {
     Some(cmd.to_string())
 }
 
-fn show_osd(icon: &str, text: &str, muted: bool) {
-    let payload = json!({ "icon": icon, "text": text, "muted": muted }).to_string();
-    let _ = Command::new("nyx-shellctl")
-        .args(["invoke", "shell.osd.show", &payload])
+fn show_osd(icon: &str, text: &str) {
+    let _ = Command::new("omarchy-osd")
+        .args(["-i", icon, "-m", text])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
 }
 
-/// Execute the configured action for a key (`m1`..`m4`, `copilot`, `aura`, `profile`).
+/// Execute the configured action for a key (`m1`..`m4`, `copilot`), or
+/// `aura`, `profile` or `screenshot`.
 pub fn trigger(target: &str) -> Result<()> {
     match target {
         "aura" => {
@@ -235,7 +269,7 @@ pub fn trigger(target: &str) -> Result<()> {
             let msg = asus::aura_state()
                 .map(|s| format!("Aura: {}", asus::pretty(&s.mode)))
                 .unwrap_or_else(|| "Aura effect".to_string());
-            show_osd("keyboard-brightness-symbolic", &msg, false);
+            show_osd("keyboard", &msg);
             Ok(())
         }
         "profile" => {
@@ -249,12 +283,15 @@ pub fn trigger(target: &str) -> Result<()> {
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "Performance profile".to_string());
             let icon = match profile.as_str() {
-                "Quiet" => "power-profile-power-saver-symbolic",
-                "Balanced" => "power-profile-balanced-symbolic",
-                "Performance" => "power-profile-performance-symbolic",
-                _ => "power-profile-balanced-symbolic",
+                "Quiet" => "\u{F032A}",
+                "Performance" => "\u{F04C5}",
+                _ => "\u{F05D1}",
             };
-            show_osd(icon, &profile, false);
+            show_osd(icon, &profile);
+            Ok(())
+        }
+        "screenshot" => {
+            Command::new("sh").args(["-c", SCREENSHOT]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
             Ok(())
         }
         id => {
@@ -281,15 +318,25 @@ mod tests {
     #[test]
     fn defaults_and_custom_commands() {
         let def = KeyBinding { action: "default".into(), command: String::new() };
-        assert_eq!(resolve_command("m1", &def).as_deref(), Some("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"));
+        assert_eq!(resolve_command("m1", &def).as_deref(), Some("omarchy-audio-output-volume lower"));
         assert_eq!(resolve_command("m4", &def).as_deref(), Some("nyx-settings"));
-        assert_eq!(resolve_command("copilot", &def).as_deref(), Some("nyx-assistant ptt-start"));
+        assert_eq!(resolve_command("copilot", &def).as_deref(), Some("omarchy-agent"));
 
         let custom = KeyBinding { action: "custom".into(), command: "nyx-files".into() };
         assert_eq!(resolve_command("m4", &custom).as_deref(), Some("nyx-files"));
 
         let empty_custom = KeyBinding { action: "custom".into(), command: "   ".into() };
         assert_eq!(resolve_command("m4", &empty_custom), None);
+    }
+
+    #[test]
+    fn the_copilot_key_keeps_its_command() {
+        let config = "hl.unbind(\"SUPER + SHIFT + code:201\")\n\
+                      -- o.bind(\"SUPER + SHIFT + code:201\", \"Old\", \"old\")\n\
+                      o.bind(\"SUPER + SHIFT + code:201\", \"Copilot key\", \"xdg-terminal-exec -e codex\")\n";
+        assert_eq!(copilot_command(config).as_deref(), Some("xdg-terminal-exec -e codex"));
+        assert_eq!(copilot_command("o.bind(\"SUPER + SHIFT + code:201\", \"X\", { launch = \"a\" })"), None);
+        assert_eq!(copilot_command(""), None);
     }
 
     #[test]
