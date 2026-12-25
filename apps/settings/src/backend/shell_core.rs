@@ -74,7 +74,7 @@ pub fn set(key: &str, value: Value) -> Result<(), String> {
     request("UpdateShellConfig", json!({ "key": key, "value": value })).map(|_| ())
 }
 
-/// Hand one setting back to NyxOS's default.
+/// Hand one setting back to its default.
 pub fn reset(key: &str) -> Result<(), String> {
     request("ResetShellConfig", json!({ "key": key })).map(|_| ())
 }

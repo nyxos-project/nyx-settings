@@ -22,39 +22,12 @@ pub fn available() -> bool {
     cmd::present(CTL)
 }
 
-/// NyxOS: the system configuration says which ways sign in where (`nyx.biometrics`), and
-/// the System Manager changes it; nyx-authctl only enrolls and reports.
-fn nyxos() -> bool {
-    crate::platform::PLATFORM == crate::platform::Platform::NyxOS
-}
-
-/// The configuration's `nyx.biometrics`, as the module publishes it, or what the System
-/// Manager last set.
-fn system_bio() -> nyx_system_proto::Biometrics {
-    std::fs::read_to_string("/etc/nyx/biometrics.json")
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .or_else(|| crate::platform::nyxos::settings().biometrics)
-        .unwrap_or_default()
-}
-
-/// The configuration's name for an nyx-authctl surface.
-fn system_surface(key: &str) -> &str {
-    if key == "lock-screen" { "lock" } else { key }
-}
-
-type BioEdit = Rc<dyn Fn(&mut nyx_system_proto::Biometrics)>;
-
+/// One tick in the table: a way to sign in, for one place.
 #[derive(Clone)]
-enum SignInEdit {
-    System(BioEdit, &'static str),
-    Local { surface: String, method: String, enabled: bool },
-}
-
-impl SignInEdit {
-    fn is_system(&self) -> bool {
-        matches!(self, Self::System(..))
-    }
+struct SignInEdit {
+    surface: String,
+    method: String,
+    enabled: bool,
 }
 
 #[derive(Default)]
@@ -89,67 +62,30 @@ fn schedule_sign_in() {
 fn apply_sign_in() {
     let batch = SIGN_IN_CHANGES.with_borrow_mut(|changes| {
         changes.scheduled = false;
-        let Some(first) = changes.pending.first() else { return Vec::new() };
-        let system = first.is_system();
-        if system && crate::platform::nyxos::busy() {
-            return Vec::new();
-        }
-        let (batch, remaining) = std::mem::take(&mut changes.pending)
-            .into_iter()
-            .partition(|edit| edit.is_system() == system);
-        changes.pending = remaining;
-        changes.applying = batch;
+        changes.applying = std::mem::take(&mut changes.pending);
         changes.applying.clone()
     });
-    match batch.first() {
-        None => schedule_sign_in(),
-        Some(SignInEdit::System(..)) => {
-            let mut bio = system_bio();
-            let mut done = "Sign-in updated";
+    if batch.is_empty() {
+        return;
+    }
+    cmd::background(
+        move || {
+            let mut first_error = None;
             for edit in batch {
-                if let SignInEdit::System(edit, message) = edit {
-                    bio.enable = true;
-                    edit(&mut bio);
-                    done = message;
+                let value = if edit.enabled { "on" } else { "off" };
+                if let Err(error) = cmd::run(&[CTL, "policy", "set", &edit.surface, &edit.method, value]) {
+                    first_error.get_or_insert_with(|| error.to_string());
                 }
             }
-            bio.surfaces.retain(|_, methods| !methods.is_empty());
-            if let Err(error) = bio.validate() {
-                window::toast(&format!("{error:#}"));
-                finish_sign_in();
-                return;
+            first_error
+        },
+        |error| {
+            if let Some(error) = error {
+                window::toast(error.lines().last().unwrap_or("Couldn't update sign-in"));
             }
-            crate::platform::nyxos::apply(
-                vec![nyx_system_proto::Change::Biometrics { value: Some(bio) }],
-                done,
-                |_| finish_sign_in(),
-            );
-        }
-        Some(SignInEdit::Local { .. }) => {
-            let commands = batch.into_iter().filter_map(|edit| match edit {
-                SignInEdit::Local { surface, method, enabled } => Some((surface, method, enabled)),
-                SignInEdit::System(..) => None,
-            }).collect::<Vec<_>>();
-            cmd::background(
-                move || {
-                    let mut first_error = None;
-                    for (surface, method, enabled) in commands {
-                        let value = if enabled { "on" } else { "off" };
-                        if let Err(error) = cmd::run(&[CTL, "policy", "set", &surface, &method, value]) {
-                            first_error.get_or_insert_with(|| error.to_string());
-                        }
-                    }
-                    first_error
-                },
-                |error| {
-                    if let Some(error) = error {
-                        window::toast(error.lines().last().unwrap_or("Couldn't update sign-in"));
-                    }
-                    finish_sign_in();
-                },
-            );
-        }
-    }
+            finish_sign_in();
+        },
+    );
 }
 
 fn finish_sign_in() {
@@ -164,45 +100,11 @@ fn finish_sign_in() {
     }
 }
 
-fn change_bio(edit: impl Fn(&mut nyx_system_proto::Biometrics) + 'static, done: &'static str) {
-    queue_sign_in(SignInEdit::System(Rc::new(edit), done));
-}
-
 fn set_method(methods: &mut Vec<String>, method: &str, enabled: bool) {
     methods.retain(|value| value != method);
     if enabled {
         methods.push(method.to_string());
     }
-}
-
-/// Turn one way on or off for one place in the configuration, turning the way itself on
-/// when it's first used. The standard order: face, fingerprint, key.
-fn set_system_method(surface: &str, method: &str, on: bool, face_backend: Option<String>) {
-    let (surface, method) = (system_surface(surface).to_string(), method.to_string());
-    change_bio(
-        move |b| {
-            let list = b.surfaces.entry(surface.clone()).or_default();
-            set_method(list, &method, on);
-            if on {
-                let rank = |m: &String| ["face", "fingerprint", "security-key"].iter().position(|x| x == m).unwrap_or(9);
-                list.sort_by_key(rank);
-                match method.as_str() {
-                    "fingerprint" => b.fingerprint = true,
-                    "security-key" => b.security_key = true,
-                    _ => {
-                        if b.face == "none" {
-                            b.face = face_backend.clone().unwrap_or_else(|| "irlume".into());
-                        }
-                        // Ticking it for the lock screen is the choice a webcam needs.
-                        if b.face == "gaze" && surface == "lock" {
-                            b.allow_webcam_face = true;
-                        }
-                    }
-                }
-            }
-        },
-        "Sign-in updated",
-    );
 }
 
 /// Run an `nyx-authctl` command in the background, then refresh the page.
@@ -303,18 +205,6 @@ const STYLES: [(&str, &str); 5] = [
 ];
 
 pub fn build(page: &Page) {
-    if !available() && nyxos() {
-        let g = page.group("Sign-in & Security");
-        let (r, _) = widgets::button_row(
-            "Sign in with your face, a fingerprint or a security key",
-            "Nyx Biometrics becomes part of the system configuration, which is rebuilt. Your password always works too.",
-            "Turn on",
-            |_| change_bio(|_| {}, "Nyx Biometrics is on"),
-        );
-        g.add(&r);
-        widgets::keywords("biometrics face fingerprint security key");
-        return;
-    }
     if !available() {
         let g = page.group("Sign-in & Security");
         g.add(&widgets::row(
@@ -334,9 +224,7 @@ pub fn build(page: &Page) {
     undo.set_tooltip_text(Some("Put the sign-in files back the way they were before the last change"));
     undo.connect_clicked(|_| in_terminal("nyx-authctl pam restore"));
     let content = roomy(&pv);
-    // NyxOS: each change is a system generation; going back is the boot menu's.
-    let undo: Vec<gtk::Widget> = if nyxos() { vec![] } else { vec![undo.upcast()] };
-    content.append(&head("What unlocks what", "Each place tries the ways in order. Your password always works too.", &undo));
+    content.append(&head("What unlocks what", "Each place tries the ways in order. Your password always works too.", &[undo.upcast()]));
     let table = widgets::vbox(0);
     table.add_css_class("preview-card");
     table.add_css_class("sgn-table");
@@ -346,11 +234,7 @@ pub fn build(page: &Page) {
     content.append(&banners);
     let foot = pv.foot(
         "dialog-information-symbolic",
-        if nyxos() {
-            "Changes to sign-in become part of the system configuration, which is rebuilt and switched to when it builds."
-        } else {
-            "Changes to sign-in open a terminal that shows exactly what changes and tests it before keeping it."
-        },
+        "Changes to sign-in open a terminal that shows exactly what changes and tests it before keeping it.",
     );
 
     // The ways to sign in.
@@ -415,7 +299,7 @@ pub fn build(page: &Page) {
     let (r, _) = widgets::nav_row(
         Some("edit-undo-symbolic"),
         "If something goes wrong",
-        if nyxos() { "Go back to an earlier generation" } else { "Undo the last change, or recover" },
+        "Undo the last change, or recover",
         "",
         || {
             widgets::subpage("If something goes wrong", 600, recovery);
@@ -442,7 +326,7 @@ pub fn build(page: &Page) {
         };
         *status.borrow_mut() = parsed.clone();
         let s = &parsed;
-        if s["helper"] != "ready" && !nyxos() {
+        if s["helper"] != "ready" {
             let (r, _) = widgets::button_row(
                 "Finish installing",
                 "Nyx Biometrics needs its small administrator helper to make sign-in changes.",
@@ -455,19 +339,15 @@ pub fn build(page: &Page) {
         let places =
             |m: &str| surfaces.iter().filter(|x| x["methods"].as_array().is_some_and(|ms| ms.iter().any(|v| v == m))).count();
         face_row(&ways_h, &s["face"], places("face"));
-        if nyxos() && s["face"]["installed"] == true && s["face"]["backend"] == "Irlume" {
+        if s["face"]["installed"] == true && s["face"]["backend"] == "Irlume" {
             hands_free_row(&ways_h);
         }
         fingerprint_row(&ways_h, &s["fingerprint"], places("fingerprint"));
         keys_row(&ways_h, &s["keys"]);
         let change = gtk::Button::with_label("Change");
         change.connect_clicked(|_| {
-            if nyxos() {
-                let me = gtk::glib::user_name().to_string_lossy().to_string();
-                crate::platform::nyxos::users::password_dialog(me, true);
-            } else {
-                in_terminal("passwd");
-            }
+            let me = gtk::glib::user_name().to_string_lossy().to_string();
+            crate::platform::users::password_dialog(me, true);
         });
         way_card(&ways_h, "dialog-password-symbolic", "Password", "Always available", "Always works, everywhere", true, &[change.upcast()]);
         widgets::keywords("password passwd change");
@@ -589,31 +469,16 @@ fn unlock_table(table: &gtk::Box, status: &Value) {
     table.append(&head);
 
     let autologin = status["autologin"] == true;
-    let mut bio = if nyxos() { system_bio() } else { Default::default() };
     let edits = SIGN_IN_CHANGES.with_borrow(|changes| {
         changes.applying.iter().chain(&changes.pending).cloned().collect::<Vec<_>>()
     });
-    for edit in &edits {
-        if let SignInEdit::System(edit, _) = edit {
-            edit(&mut bio);
-        }
-    }
-    let face_backend = status["face"]["backend"].as_str().map(str::to_lowercase);
     for s in status["surfaces"].as_array().into_iter().flatten() {
         let key = s["key"].as_str().unwrap_or_default().to_string();
         let system = s["system"] == true;
-        let managed = system && nyxos();
-        let mut methods: Vec<String> = if managed {
-            bio.surfaces.get(system_surface(&key)).cloned().unwrap_or_default()
-        } else {
-            s["methods"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(String::from)).collect()
-        };
-        for edit in &edits {
-            if let SignInEdit::Local { surface, method, enabled } = edit
-                && surface == &key
-            {
-                set_method(&mut methods, method, *enabled);
-            }
+        let mut methods: Vec<String> =
+            s["methods"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(String::from)).collect();
+        for edit in edits.iter().filter(|e| e.surface == key) {
+            set_method(&mut methods, &edit.method, edit.enabled);
         }
         let mut order = methods.clone();
         if !order.iter().any(|m| m == "password") {
@@ -628,12 +493,10 @@ fn unlock_table(table: &gtk::Box, status: &Value) {
             })
             .collect();
         let mut desc: Vec<String> = vec![names.join(", then ")];
-        if let Some(err) = s["in_effect"]["error"].as_str()
-            && !managed
-        {
+        if let Some(err) = s["in_effect"]["error"].as_str() {
             desc.push(err.to_string());
         }
-        if s["check"]["ok"] == false && !managed {
+        if s["check"]["ok"] == false {
             desc.extend(s["check"]["errors"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from));
         }
 
@@ -650,7 +513,7 @@ fn unlock_table(table: &gtk::Box, status: &Value) {
         title.set_wrap(true);
         title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         line.append(&title);
-        if system && !managed && s["in_effect"] == "no" {
+        if system && s["in_effect"] == "no" {
             line.append(&pill("Not applied", "warn"));
         } else if !system {
             line.append(&pill("App", "accent"));
@@ -693,13 +556,8 @@ fn unlock_table(table: &gtk::Box, status: &Value) {
                 if have(status, m) {
                     check.set_tooltip_text(Some(&format!("{name} for {}", s["label"].as_str().unwrap_or_default())));
                     let (key, m) = (key.clone(), m.to_string());
-                    let backend = face_backend.clone();
                     check.connect_toggled(move |c| {
-                        if managed {
-                            set_system_method(&key, &m, c.is_active(), backend.clone());
-                            return;
-                        }
-                        queue_sign_in(SignInEdit::Local {
+                        queue_sign_in(SignInEdit {
                             surface: key.clone(),
                             method: m.clone(),
                             enabled: c.is_active(),
@@ -720,10 +578,6 @@ fn unlock_table(table: &gtk::Box, status: &Value) {
 /// One banner per place whose new settings aren't in use yet, with its Apply button.
 fn apply_banners(banners: &gtk::Box, status: &Value) {
     clear(banners);
-    // NyxOS applies a change by rebuilding the system: nothing waits to be applied.
-    if nyxos() {
-        return;
-    }
     for s in status["surfaces"].as_array().into_iter().flatten() {
         if s["system"] != true || s["in_effect"] != "no" {
             continue;
@@ -748,14 +602,6 @@ fn apply_banners(banners: &gtk::Box, status: &Value) {
 
 fn recovery(page: &Page) {
     let g = page.group("If something goes wrong");
-    if nyxos() {
-        g.note(
-            "Every sign-in change is a new system generation, and your password always works. If sudo and \
-             administrator prompts both stop working, restart and choose the previous generation in the boot menu.",
-        );
-        widgets::keywords("undo restore rollback pam recovery generation boot menu");
-        return;
-    }
     let (r, _) = widgets::button_row(
         "Undo the last change",
         "Put the sign-in files back the way they were before the last change.",
@@ -772,7 +618,7 @@ fn recovery(page: &Page) {
 }
 
 const HANDS_FREE: &str = "Hands-free face authentication";
-const IRLUME: &str = "/run/current-system/sw/bin/irlume";
+const IRLUME: &str = "irlume";
 
 fn hands_free_row(parent: &gtk::Box) {
     let container = widgets::vbox(0);
@@ -802,7 +648,7 @@ fn hands_free_row(parent: &gtk::Box) {
         container.append(&widgets::row(HANDS_FREE, description, Some(control.upcast_ref())));
         control.connect_state_set(move |control, enabled| {
             control.set_sensitive(false);
-            let mut args = vec!["/run/wrappers/bin/pkexec", IRLUME, "auth", "consent"];
+            let mut args = vec!["pkexec", IRLUME, "auth", "consent"];
             if enabled {
                 args.extend(["hands-free", "--yes"]);
             } else {
@@ -882,21 +728,24 @@ fn stream_verification(
     if rgb_preview && !verification_uses_infrared_only() {
         return Err("The camera mode changed. Reopen Verify to use the current mode.".into());
     }
-    let mut socket = UnixStream::connect("/run/irlume.sock").map_err(|e| e.to_string())?;
-    socket.set_read_timeout(Some(Duration::from_secs(25))).map_err(|e| e.to_string())?;
-    socket.set_write_timeout(Some(Duration::from_secs(2))).map_err(|e| e.to_string())?;
-    {
-        let mut state = connection.lock().unwrap();
-        if state.cancelled {
-            return Err("Verification cancelled.".into());
+    // Every request has its own connection, kept so closing the window ends the scan.
+    let ask = |request: Value, seconds: u64| -> Result<BufReader<UnixStream>, String> {
+        let mut socket = UnixStream::connect("/run/irlume.sock").map_err(|e| e.to_string())?;
+        socket.set_read_timeout(Some(Duration::from_secs(seconds))).map_err(|e| e.to_string())?;
+        socket.set_write_timeout(Some(Duration::from_secs(2))).map_err(|e| e.to_string())?;
+        {
+            let mut state = connection.lock().unwrap();
+            if state.cancelled {
+                return Err("Verification cancelled.".into());
+            }
+            state.stream = Some(socket.try_clone().map_err(|e| e.to_string())?);
         }
-        state.stream = Some(socket.try_clone().map_err(|e| e.to_string())?);
-    }
-    let user = gtk::glib::user_name();
-    let request = serde_json::json!({"VerifyWithPreview": {"user": user.to_string_lossy()}});
-    writeln!(&mut socket, "{request}").map_err(|e| e.to_string())?;
-
-    let mut reader = BufReader::new(socket);
+        writeln!(&mut socket, "{request}").map_err(|e| e.to_string())?;
+        Ok(BufReader::new(socket))
+    };
+    let user = gtk::glib::user_name().to_string_lossy().to_string();
+    let mut reader = ask(serde_json::json!({"VerifyWithPreview": {"user": user}}), 25)?;
+    let mut previews = true;
     loop {
         let mut line = String::new();
         reader.by_ref().take(65_536).read_line(&mut line).map_err(|e| e.to_string())?;
@@ -922,6 +771,12 @@ fn stream_verification(
                 "event": "result", "terminal": true,
                 "data": { "granted": result["granted"], "live": result["live"], "refusal": refusal }
             }).to_string());
+        }
+        // Irlume's released versions check a face without sending pictures of it.
+        if previews && value["Error"] == "bad request" {
+            previews = false;
+            reader = ask(serde_json::json!({"VerifyTest": {"user": user, "structured_errors": true}}), 60)?;
+            continue;
         }
         let message = value["Error"].as_str().or_else(|| value["OperationError"]["message"].as_str());
         return Err(message.unwrap_or("Irlume couldn't finish verification. Check the camera and try again.").into());
@@ -1071,7 +926,7 @@ fn face_setup(mode: FaceSetup) {
     verification_picture.set_size_request(-1, 320);
     verification_picture.add_css_class("camera-preview");
     verification_view.set_child(Some(&verification_picture));
-    let verification_status = widgets::label("Waiting for a live camera frame", "dim");
+    let verification_status = widgets::label("Irlume is using the camera", "dim");
     verification_status.set_halign(gtk::Align::Center);
     verification_status.set_valign(gtk::Align::Center);
     verification_view.add_overlay(&verification_status);
@@ -1138,7 +993,7 @@ fn face_setup(mode: FaceSetup) {
         instruction.set_text(if verify {
             "Look at the camera and hold still while Irlume checks your face."
         } else {
-            "Enter your password to approve enrollment, then look at the camera. The first scan may take a minute to calibrate."
+            "Approve enrollment when asked, then look at the camera. The first scan may take a minute to calibrate."
         });
         result.set_text(if verify { "Verifying…" } else { "Enrolling…" });
         if verify {
@@ -1291,7 +1146,7 @@ fn face_row(h: &gtk::Box, face: &Value, places: usize) {
         let b = gtk::Button::with_label("Manage");
         b.connect_clicked(|_| in_terminal("nyx-authctl face manage"));
         controls.push(b.upcast());
-        if nyxos() && face["backend"] == "Irlume" {
+        if face["backend"] == "Irlume" {
             let verify = gtk::Button::with_label("Verify");
             verify.connect_clicked(|_| face_setup(FaceSetup::Verify));
             let replace = gtk::Button::with_label("Re-enroll");
@@ -1308,7 +1163,7 @@ fn face_row(h: &gtk::Box, face: &Value, places: usize) {
     } else if face["installed"] == true {
         let b = gtk::Button::with_label("Set up");
         b.add_css_class("suggested-action");
-        let guided = nyxos() && face["backend"] == "Irlume";
+        let guided = face["backend"] == "Irlume";
         b.connect_clicked(move |_| {
             if guided {
                 face_setup(FaceSetup::Enroll);
@@ -1321,15 +1176,8 @@ fn face_row(h: &gtk::Box, face: &Value, places: usize) {
         ("Not set up".to_string(), tip, false)
     } else {
         let backend = face["backend"].as_str().unwrap_or("Irlume").to_lowercase();
-        let b = gtk::Button::with_label(if nyxos() { "Turn on" } else { "Install" });
-        b.connect_clicked(move |_| {
-            if nyxos() {
-                let backend = backend.clone();
-                change_bio(move |b| b.face = backend.clone(), "Face sign-in is installed: set it up here");
-            } else {
-                in_terminal(&format!("yay -S {backend}"))
-            }
-        });
+        let b = gtk::Button::with_label("Install");
+        b.connect_clicked(move |_| in_terminal(&format!("yay -S {backend}")));
         controls.push(b.upcast());
         ("Not turned on".to_string(), face["reason"].as_str().unwrap_or("").to_string(), false)
     };
@@ -1358,14 +1206,8 @@ fn fingerprint_row(h: &gtk::Box, fp: &Value, places: usize) {
             }
         }
         Some("not-installed") => {
-            let b = gtk::Button::with_label(if nyxos() { "Turn on" } else { "Install" });
-            b.connect_clicked(|_| {
-                if nyxos() {
-                    change_bio(|b| b.fingerprint = true, "Fingerprint sign-in is installed: add a finger here");
-                } else {
-                    in_terminal("sudo pacman -S --needed fprintd libfprint")
-                }
-            });
+            let b = gtk::Button::with_label("Install");
+            b.connect_clicked(|_| in_terminal("sudo pacman -S --needed fprintd libfprint"));
             controls.push(b.upcast());
             ("Not turned on".to_string(), "A reader is connected, but fprintd isn't installed".to_string())
         }
@@ -1528,7 +1370,7 @@ fn overlay_path() -> std::path::PathBuf {
     base.join("nyx/auth/overlay.json")
 }
 
-fn overlay() -> Value {
+pub(crate) fn overlay() -> Value {
     std::fs::read_to_string(overlay_path())
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -1536,7 +1378,7 @@ fn overlay() -> Value {
 }
 
 /// Change one setting for one surface, keeping everything else in the file.
-fn set_overlay(surface: &str, key: &str, value: Value) {
+pub(crate) fn set_overlay(surface: &str, key: &str, value: Value) {
     let mut all = overlay();
     if !all.is_object() {
         all = serde_json::json!({});
@@ -1633,7 +1475,7 @@ fn look_group(page: &Page) {
     g.add(&r);
 
     // The login screen is a system file, so the switch goes through the helper (an
-    // administrator prompt) and shows what SDDM will actually use.
+    // administrator prompt) and shows what the login screen will actually use.
     if std::path::Path::new(LOGIN_THEME_DIR).is_dir() {
         let (r, _) = widgets::switch_row(
             "Login screen with face",

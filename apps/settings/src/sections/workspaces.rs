@@ -45,7 +45,7 @@ pub(super) fn refresh_sub() {
 
 fn window_controls_page(page: &Page) {
     super::window_controls::build(page);
-    // Omarchy's titlebar and the Dock's hover buttons: what NyxOS's decorations replace.
+    // Omarchy's titlebar and the Dock's hover buttons: what nyx-decor's decorations replace.
     if !crate::backend::window_controls::decorations() {
         super::own_titlebars::build(page);
     }
@@ -584,7 +584,7 @@ fn shell(page: &Page) {
         .ok()
         .is_some_and(|t| t.get("focus").and_then(|f| f.get("restore")).is_some());
     if yours {
-        let (r, _) = crate::widgets::button_row("Focus after panels", "Back to NyxOS's default.", "Reset", |_| {
+        let (r, _) = crate::widgets::button_row("Focus after panels", "Back to the default.", "Reset", |_| {
             match shell_core::reset("focus.restore") {
                 Ok(()) => crate::window::rebuild("workspaces"),
                 Err(e) => crate::window::toast(&e),

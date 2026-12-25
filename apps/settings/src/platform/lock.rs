@@ -1,10 +1,12 @@
-//! NyxOS's Lock Screen: when the screen locks, turns off and sleeps (the idle settings,
-//! which hypridle reads when it starts), how Nyx Locker looks (`appearance`'s
-//! `lock-style`), and staying awake for a while. All of it is the user's own, through
-//! `nyx-system config`; no password is asked for.
+//! Lock Screen: when the screensaver starts and the screen locks (Omarchy's idle
+//! settings), turns off and the computer sleeps (`backend::awayidle`), how signing in
+//! there looks, and staying awake for a while. All of it is your own; no password is
+//! asked for.
 
 use super::pages;
+use crate::backend::{awayidle, shell};
 use crate::sections::idle::minutes_label;
+use crate::sections::sign_in::{overlay, set_overlay};
 use crate::sketch::{self, R, Rgb, Sketch};
 use crate::widgets::{self, Page};
 use crate::{cmd, window};
@@ -16,85 +18,76 @@ use std::f64::consts::{PI, TAU};
 use std::rc::Rc;
 
 /// (key, title, description, default seconds, longest minutes, name on the axis, icon)
-const TIMES: [(&str, &str, &str, i64, f64, &str, &str); 3] = [
+const TIMES: [(&str, &str, &str, i64, f64, &str, &str); 4] = [
+    ("screensaver", "Screensaver after", "0 is never", 150, 60.0, "Screensaver", "preferences-desktop-screensaver-symbolic"),
     ("lock", "Lock after", "0 is never", 300, 60.0, "Lock", "system-lock-screen-symbolic"),
-    ("screen-off", "Screen off after", "0 is never", 360, 60.0, "Off", "video-display-symbolic"),
+    ("screen-off", "Screen off after", "0 is never", 0, 60.0, "Off", "video-display-symbolic"),
     ("suspend", "Sleep after", "0 is never; the lid still sleeps", 0, 120.0, "Sleep", "weather-clear-night-symbolic"),
 ];
 
 const STYLES: [(&str, &str); 5] =
     [("halo", "Halo"), ("circular", "Circular"), ("cyberpunk", "Cyberpunk"), ("minimal", "Minimal"), ("edge", "Edge glow")];
 
-/// The transient unit that holds an idle inhibitor while Stay awake is on.
-const AWAKE_UNIT: &str = "nyx-stay-awake";
-
-fn get(domain: &str, key: &str) -> Option<String> {
-    cmd::output(&["nyx-system", "config", "get", domain, key]).map(|s| s.trim().to_string())
+/// The time Omarchy's shell keeps under `idle` in shell.json, or the one Settings' own
+/// idle helper does.
+fn read_time(i: usize) -> i64 {
+    match i {
+        0 | 1 => shell::get(&["idle", TIMES[i].0]).and_then(|v| v.as_i64()).unwrap_or(TIMES[i].3),
+        2 => awayidle::load().screen_off_secs.into(),
+        _ => awayidle::load().sleep_secs.into(),
+    }
 }
 
-fn set(domain: &str, key: &str, value: &str) -> anyhow::Result<()> {
-    cmd::run(&["nyx-system", "config", "set", domain, key, value]).map(|_| ())
-}
-
-/// Save one time and restart hypridle to read it; held back while a slider moves.
-fn save_later(pending: &Rc<RefCell<Option<glib::SourceId>>>, key: &'static str, secs: i64) {
+/// Save one time; held back while a slider moves.
+fn save_later(pending: &Rc<RefCell<Option<glib::SourceId>>>, i: usize, secs: i64) {
     if let Some(id) = pending.borrow_mut().take() {
         id.remove();
     }
     let p = pending.clone();
     let id = glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
         p.borrow_mut().take();
-        match set("idle", key, &secs.to_string()) {
-            Ok(()) => cmd::spawn(&["systemctl", "--user", "try-restart", "hypridle.service"]),
-            Err(e) => window::toast(&format!("Couldn't save: {e}")),
-        }
+        cmd::background(
+            move || {
+                if i < 2 {
+                    return shell::set(&["idle", TIMES[i].0], serde_json::json!(secs)).map_err(|e| e.to_string());
+                }
+                let mut config = awayidle::load();
+                let secs = u32::try_from(secs).unwrap_or(0);
+                if i == 2 {
+                    config.screen_off_secs = secs
+                } else {
+                    config.sleep_secs = secs
+                }
+                awayidle::apply(&config).map_err(|e| format!("{e:#}"))
+            },
+            |r| {
+                if let Err(e) = r {
+                    window::toast(&format!("Couldn't save: {e}"));
+                }
+            },
+        );
     });
     *pending.borrow_mut() = Some(id);
 }
 
 fn awake() -> bool {
-    cmd::output(&["systemctl", "--user", "is-active", &format!("{AWAKE_UNIT}.service")]).is_some_and(|s| s.trim() == "active")
+    cmd::output(&["omarchy-toggle-idle", "status"])
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.get("enabled")?.as_bool())
+        .unwrap_or(false)
 }
 
-fn set_awake(on: bool) {
-    if on {
-        cmd::spawn(&[
-            "systemd-run",
-            "--user",
-            "--collect",
-            &format!("--unit={AWAKE_UNIT}"),
-            "--description=Stay awake (Nyx Settings)",
-            "systemd-inhibit",
-            "--what=idle",
-            "--who=Nyx Settings",
-            "--why=Stay awake is on",
-            "sleep",
-            "infinity",
-        ]);
-    } else {
-        cmd::spawn(&["systemctl", "--user", "stop", &format!("{AWAKE_UNIT}.service")]);
-    }
+/// What the lock screen in use says about itself (`omarchy-shell lock status`).
+fn lock_status() -> serde_json::Value {
+    cmd::output(&["omarchy-shell", "lock", "status"]).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-/// The ways in besides the password, from Nyx Locker's configuration.
-fn ways_in() -> Vec<String> {
-    let text = std::fs::read_to_string("/etc/nyx-locker/config.toml").unwrap_or_default();
-    let methods: Vec<String> = text
-        .parse::<toml::Table>()
-        .ok()
-        .and_then(|t| t.get("methods")?.as_array().cloned())
-        .unwrap_or_default()
+/// The ways in besides the password.
+fn ways_in(status: &serde_json::Value) -> Vec<String> {
+    [("fingerprint", "a fingerprint"), ("face", "your face")]
         .iter()
-        .filter_map(|v| v.as_str().map(String::from))
-        .collect();
-    methods
-        .iter()
-        .filter_map(|m| match m.as_str() {
-            "fingerprint" => Some("a fingerprint".to_string()),
-            "face" => Some("your face".to_string()),
-            "key" => Some("a security key".to_string()),
-            _ => None,
-        })
+        .filter(|(k, _)| status[*k] == true)
+        .map(|(_, words)| words.to_string())
         .collect()
 }
 
@@ -136,14 +129,22 @@ fn draw_stage(cr: &Context, p: &sketch::Pal, accent: Rgb, w: f64, h: f64, step: 
             sketch::desktop(cr, p, r);
         }
         1 => {
-            // Nyx Locker in the style picked, drawn the way its picture card is.
+            // The computer's name on black, as Omarchy's screensaver starts.
+            sketch::rounded(cr, r.x, r.y, r.w, r.h, 8.0);
+            sketch::set(cr, sketch::mix(p.bg, (0.0, 0.0, 0.0), 0.6), 1.0);
+            let _ = cr.fill();
+            let name = glib::host_name().to_uppercase();
+            pages::text(cr, &name, r.cx(), r.cy() + 4.0, (r.w / name.len().max(6) as f64).min(14.0), true, accent, 1.0, 0.5);
+        }
+        2 => {
+            // The lock screen in the style picked, drawn the way its picture card is.
             cr.save().ok();
             sketch::rounded(cr, r.x, r.y, r.w, r.h, 8.0);
             cr.clip();
             sketch::draw(cr, Sketch::LockStyle(style), w, h, true);
             cr.restore().ok();
         }
-        2 => {
+        3 => {
             sketch::rounded(cr, r.x, r.y, r.w, r.h, 8.0);
             sketch::set(cr, (0.0, 0.0, 0.0), 1.0);
             let _ = cr.fill();
@@ -172,18 +173,25 @@ fn draw_stage(cr: &Context, p: &sketch::Pal, accent: Rgb, w: f64, h: f64, step: 
     let _ = cr.stroke();
 }
 
-/// A handle's sign: a padlock, a screen or a moon.
+/// A handle's sign: a sparkle, a padlock, a screen or a moon.
 fn glyph(cr: &Context, which: usize, x: f64, y: f64, c: Rgb) {
     sketch::set(cr, c, 1.0);
     cr.set_line_width(1.4);
     match which {
         0 => {
+            for (dx, dy) in [(4.0, 0.0), (0.0, 4.0), (2.8, 2.8), (2.8, -2.8)] {
+                cr.move_to(x - dx, y - dy);
+                cr.line_to(x + dx, y + dy);
+                let _ = cr.stroke();
+            }
+        }
+        1 => {
             sketch::rounded(cr, x - 3.5, y - 1.0, 7.0, 5.0, 1.0);
             let _ = cr.fill();
             cr.arc(x, y - 1.5, 2.3, PI, 0.0);
             let _ = cr.stroke();
         }
-        1 => {
+        2 => {
             sketch::rounded(cr, x - 4.0, y - 3.5, 8.0, 5.5, 1.0);
             let _ = cr.stroke();
             cr.move_to(x - 2.0, y + 4.0);
@@ -205,14 +213,14 @@ fn axis_span(w: f64) -> (f64, f64) {
     (14.0, w - 22.0)
 }
 
-fn draw_axis(cr: &Context, p: &sketch::Pal, accent: Rgb, w: f64, secs: &[i64; 3], end: f64, hot: Option<usize>) {
+fn draw_axis(cr: &Context, p: &sketch::Pal, accent: Rgb, w: f64, secs: &[i64; 4], end: f64, hot: Option<usize>) {
     let (x0, x1) = axis_span(w);
     let y = 44.0;
     let at = |s: i64| axis_x(s as f64 / 60.0, end, x0, x1);
     // What the screen is doing, from your last touch: working, then each step in turn.
     let mut steps: Vec<(i64, usize)> = secs.iter().enumerate().filter(|(_, s)| **s > 0).map(|(i, s)| (*s, i)).collect();
     steps.sort();
-    let colours = [accent, sketch::mix(p.dim, p.bg, 0.3), sketch::mix(p.accent, p.bg, 0.45)];
+    let colours = [sketch::mix(accent, p.bg, 0.45), accent, sketch::mix(p.dim, p.bg, 0.3), sketch::mix(p.accent, p.bg, 0.45)];
     let mut from = (x0, sketch::mix(p.accent, p.bg, 0.25));
     for (s, i) in &steps {
         let x = at(*s);
@@ -261,8 +269,8 @@ fn draw_axis(cr: &Context, p: &sketch::Pal, accent: Rgb, w: f64, secs: &[i64; 3]
         cr.arc(x, y, r, 0.0, TAU);
         sketch::set(cr, (1.0, 1.0, 1.0), 1.0);
         let _ = cr.fill_preserve();
-        sketch::set(cr, if *i == 0 { accent } else { p.bg }, if *i == 0 { 1.0 } else { 0.4 });
-        cr.set_line_width(if *i == 0 { 3.0 } else { 1.0 });
+        sketch::set(cr, if *i == 1 { accent } else { p.bg }, if *i == 1 { 1.0 } else { 0.4 });
+        cr.set_line_width(if *i == 1 { 3.0 } else { 1.0 });
         let _ = cr.stroke();
         glyph(cr, *i, x, y, (0.12, 0.12, 0.14));
         let below = previous.is_some_and(|px| x - px < 92.0);
@@ -280,27 +288,23 @@ fn draw_axis(cr: &Context, p: &sketch::Pal, accent: Rgb, w: f64, secs: &[i64; 3]
 }
 
 pub fn build(page: &Page) {
-    let secs: Rc<Vec<Cell<i64>>> = Rc::new(
-        TIMES
-            .iter()
-            .map(|(key, _, _, default, _, _, _)| {
-                Cell::new(get("idle", key).and_then(|v| v.parse().ok()).filter(|v: &i64| *v >= 0).unwrap_or(*default))
-            })
-            .collect(),
-    );
-    let current =
-        get("appearance", "lock-style").filter(|s| STYLES.iter().any(|(id, _)| id == s)).unwrap_or_else(|| "halo".into());
+    let secs: Rc<Vec<Cell<i64>>> = Rc::new((0..TIMES.len()).map(|i| Cell::new(read_time(i).max(0))).collect());
+    let status = lock_status();
+    // Only a lock screen that shows the scan has a style for it.
+    let styled = status.get("overlay").is_some();
+    let saver_shown = Rc::new(Cell::new(!shell::toggle_on("screensaver-off")));
+    let current = overlay()["lock-screen"]["style"].as_str().unwrap_or("halo").to_string();
     let style: Rc<Cell<&'static str>> =
         Rc::new(Cell::new(STYLES.iter().find(|(id, _)| *id == current).map(|(id, _)| *id).unwrap_or("halo")));
 
-    // The picture: what happens when you walk away, as four screens and a time axis.
+    // The picture: what happens when you walk away, as five screens and a time axis.
     let pv = page.split();
     let lock = gtk::Button::new();
     let inner = widgets::hbox(6);
     inner.append(&gtk::Image::from_icon_name("system-lock-screen-symbolic"));
     inner.append(&gtk::Label::new(Some("Lock now")));
     lock.set_child(Some(&inner));
-    lock.connect_clicked(|_| cmd::spawn(&["loginctl", "lock-session"]));
+    lock.connect_clicked(|_| cmd::spawn(super::lock_command()));
     let column = pages::preview_column(&pv);
     let (head, _, _) = pages::preview_head(
         "After your last touch",
@@ -311,7 +315,7 @@ pub fn build(page: &Page) {
 
     let strip = widgets::hbox(6);
     strip.add_css_class("nx2-lks-strip");
-    let names = ["You're working", "Locked", "Screen off", "Asleep"];
+    let names = ["You're working", "Screensaver", "Locked", "Screen off", "Asleep"];
     let mut whens: Vec<gtk::Label> = Vec::new();
     let mut pictures: Vec<gtk::DrawingArea> = Vec::new();
     for (i, name) in names.iter().enumerate() {
@@ -325,7 +329,7 @@ pub fn build(page: &Page) {
         let col = widgets::vbox(4);
         col.set_hexpand(true);
         let style = style.clone();
-        let area = widgets::drawing(64, move |cr, p, accent, w, h| draw_stage(cr, p, accent, w, h, i, style.get(), i == 1));
+        let area = widgets::drawing(64, move |cr, p, accent, w, h| draw_stage(cr, p, accent, w, h, i, style.get(), i == 2));
         col.append(&area);
         let t = widgets::label(name, "nx2-lks-name");
         t.set_xalign(0.5);
@@ -338,7 +342,7 @@ pub fn build(page: &Page) {
         when.set_wrap(true);
         when.set_max_width_chars(12);
         when.set_justify(gtk::Justification::Center);
-        if i == 1 {
+        if i == 2 {
             when.add_css_class("hot");
         }
         col.append(&when);
@@ -350,10 +354,10 @@ pub fn build(page: &Page) {
     }
     column.append(&strip);
     let describe = {
-        let (secs, whens) = (secs.clone(), whens.clone());
+        let (secs, whens, shown) = (secs.clone(), whens.clone(), saver_shown.clone());
         move || {
             for (i, l) in whens.iter().enumerate() {
-                l.set_text(&after(secs[i].get()));
+                l.set_text(&if i == 0 && !shown.get() { "Not shown".to_string() } else { after(secs[i].get()) });
             }
         }
     };
@@ -365,7 +369,7 @@ pub fn build(page: &Page) {
     let axis = {
         let (secs, dragging) = (secs.clone(), dragging.clone());
         widgets::drawing(92, move |cr, p, accent, w, _| {
-            let s = [secs[0].get(), secs[1].get(), secs[2].get()];
+            let s = [secs[0].get(), secs[1].get(), secs[2].get(), secs[3].get()];
             let (end, hot) = match dragging.get() {
                 Some((i, end)) => (end, Some(i)),
                 None => (axis_end(s.iter().copied().max().unwrap_or(0) as f64 / 60.0), None),
@@ -392,12 +396,12 @@ pub fn build(page: &Page) {
     words.append(&l);
     note.append(&words);
     pv.add(&note);
-    pv.foot("emblem-ok-symbolic", "Saved as you change it. No password, no rebuild.");
+    pv.foot("emblem-ok-symbolic", "Saved as you change it. A video, a call or Stay awake holds these off.");
 
-    // The controls: the three times, the look, the ways in, and staying awake.
+    // The controls: the four times, the look, the ways in, and staying awake.
     let g = page.group("Timing");
     let scales: Rc<RefCell<Vec<gtk::Scale>>> = Rc::default();
-    for (i, (key, title, desc, _, most, _, icon)) in TIMES.iter().enumerate() {
+    for (i, (_, title, desc, _, most, _, icon)) in TIMES.iter().enumerate() {
         let pending: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
         let (s, axis, pictures, describe) = (secs.clone(), axis.clone(), pictures.clone(), describe.clone());
         let start = secs[i].get();
@@ -412,7 +416,7 @@ pub fn build(page: &Page) {
                 p.queue_draw();
             }
             describe();
-            save_later(&pending, key, v);
+            save_later(&pending, i, v);
         });
         slider.scale.set_width_request(84);
         let readout = slider.readout.clone();
@@ -424,7 +428,19 @@ pub fn build(page: &Page) {
         g.add(&r);
         scales.borrow_mut().push(slider.scale.clone());
     }
-    widgets::keywords("idle timeout minutes screen off dpms sleep suspend lock");
+    widgets::keywords("idle timeout minutes screensaver screen off dpms sleep suspend lock never");
+    let (r, _) = widgets::switch_row("Show the screensaver", "Off goes straight to the lock screen", saver_shown.get(), {
+        let (shown, describe) = (saver_shown.clone(), describe.clone());
+        move |on| {
+            shown.set(on);
+            describe();
+            cmd::spawn(&["omarchy-toggle-screensaver"]);
+        }
+    });
+    r.prepend(&widgets::tile("view-reveal-symbolic"));
+    r.add_css_class("with-tile");
+    widgets::keywords("screensaver omarchy show before locking");
+    g.add(&r);
 
     // Dragging a handle on the axis moves its slider.
     let drag = gtk::GestureDrag::new();
@@ -435,9 +451,9 @@ pub fn build(page: &Page) {
         drag.connect_drag_begin(move |_, x, _| {
             let w = axis2.width() as f64;
             let (x0, x1) = axis_span(w);
-            let s = [secs[0].get(), secs[1].get(), secs[2].get()];
+            let s = [secs[0].get(), secs[1].get(), secs[2].get(), secs[3].get()];
             let end = axis_end(s.iter().copied().max().unwrap_or(0) as f64 / 60.0);
-            let near = (0..3)
+            let near = (0..secs.len())
                 .filter(|i| s[*i] > 0)
                 .map(|i| (i, (axis_x(s[i] as f64 / 60.0, end, x0, x1) - x).abs()))
                 .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -470,32 +486,22 @@ pub fn build(page: &Page) {
         let (style, pictures) = (style.clone(), pictures.clone());
         dd.connect_selected_notify(move |d| {
             let Some((id, _)) = STYLES.get(d.selected() as usize) else { return };
-            match set("appearance", "lock-style", id) {
-                Ok(()) => {
-                    style.set(id);
-                    for p in &pictures {
-                        p.queue_draw();
-                    }
-                }
-                Err(e) => window::toast(&format!("Couldn't save: {e}")),
+            set_overlay("lock-screen", "style", (*id).into());
+            style.set(id);
+            for p in &pictures {
+                p.queue_draw();
             }
         });
     }
     g.add(&widgets::icon_row(
         "view-reveal-symbolic",
         "Sign-in animation",
-        "",
+        if styled { "While your face is scanned" } else { "For Nyx Biometrics' lock screen, which isn't in use" },
         Some(dd.upcast_ref()),
     ));
-    let (r, _) = widgets::button_row(
-        "Preview",
-        "Password there is “nyx”",
-        "Preview",
-        {
-            let style = style.clone();
-            move |_| cmd::spawn(&["nyx-locker", "--demo", "--style", style.get()])
-        },
-    );
+    let (r, _) = widgets::button_row("Preview", "Nothing is locked: click anywhere to close it", "Preview", |_| {
+        cmd::spawn(&["omarchy-shell", "lock", "preview"])
+    });
     r.prepend(&widgets::tile("focus-windows-symbolic"));
     r.add_css_class("with-tile");
     widgets::keywords("lock style animation fingerprint face biometrics");
@@ -503,7 +509,7 @@ pub fn build(page: &Page) {
 
     let g = page.group("");
     pages::gap(&g);
-    let mut ways = ways_in();
+    let mut ways = ways_in(&status);
     let desc = match ways.pop() {
         None => "Your password. Sign-in sets up a fingerprint, your face or a security key.".to_string(),
         Some(last) => {
@@ -520,7 +526,7 @@ pub fn build(page: &Page) {
     let g = page.group("Right now");
     let sw = gtk::Switch::new();
     sw.set_active(awake());
-    sw.connect_active_notify(|s| set_awake(s.is_active()));
+    sw.connect_active_notify(|s| cmd::spawn(&["omarchy-toggle-idle", if s.is_active() { "stay-awake" } else { "allow-idle" }]));
     g.add(&widgets::icon_row(
         "weather-clear-symbolic",
         "Stay awake",
@@ -528,5 +534,15 @@ pub fn build(page: &Page) {
         Some(sw.upcast_ref()),
     ));
     widgets::keywords("caffeine inhibit presentation");
+    let sw = gtk::Switch::new();
+    sw.set_active(!shell::toggle_on("suspend-off"));
+    sw.connect_active_notify(|_| cmd::spawn(&["omarchy-toggle-suspend"]));
+    g.add(&widgets::icon_row(
+        "weather-clear-night-symbolic",
+        "Show Suspend",
+        "In the system menu, with Lock, Restart and Shut down",
+        Some(sw.upcast_ref()),
+    ));
+    widgets::keywords("suspend in the system menu sleep");
     page.plain_group("").add(&crate::kit::cross_links(&[("Lid, sleep, power button", "power"), ("Night Light", "nightlight")]));
 }

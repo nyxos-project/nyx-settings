@@ -724,6 +724,62 @@ fn clear(b: &gtk::Box) {
     }
 }
 
+/// Whether the bar's clock reads AM and PM.
+pub(crate) fn clock_twelve() -> bool {
+    let config = shell::read();
+    ["left", "center", "right"]
+        .iter()
+        .filter_map(|s| config["bar"]["layout"][s].as_array())
+        .flatten()
+        .filter(|e| entry_id(e) == Some("omarchy.clock"))
+        .any(|e| e["format"].as_str().is_some_and(|f| f.contains("AP") || f.contains("ap")))
+}
+
+/// Every one of the bar's clocks on a 12- or 24-hour clock, their formats otherwise the
+/// same.
+pub(crate) fn set_clock_twelve(twelve: bool) -> anyhow::Result<()> {
+    let mut config = shell::read();
+    for section in ["left", "center", "right"] {
+        let list = config.pointer_mut(&format!("/bar/layout/{section}")).and_then(Value::as_array_mut);
+        for e in list.into_iter().flatten().filter(|e| entry_id(e) == Some("omarchy.clock")) {
+            // The widget's own defaults, when the format isn't set.
+            for (key, plain) in
+                [("format", "dddd HH:mm"), ("verticalFormat", "HH\n—\nmm"), ("formatAlt", ""), ("verticalFormatAlt", "")]
+            {
+                let old = e.get(key).and_then(Value::as_str).unwrap_or(plain).to_string();
+                let new = clock_hours(&old, twelve);
+                if new != old
+                    && let Some(o) = e.as_object_mut()
+                {
+                    o.insert(key.into(), new.into());
+                }
+            }
+        }
+    }
+    commit_config(&config)
+}
+
+/// A Qt time format with 12- or 24-hour hours. Text in quotes stays.
+fn clock_hours(format: &str, twelve: bool) -> String {
+    let words = |f: fn(&str) -> String| -> String {
+        format.split('\'').enumerate().map(|(i, p)| if i % 2 == 0 { f(p) } else { p.to_string() }).collect::<Vec<_>>().join("'")
+    };
+    if !twelve {
+        return words(|p| {
+            let p = ["\nAP", " AP", "AP", "\nap", " ap", "ap"].iter().fold(p.to_string(), |p, m| p.replace(m, ""));
+            p.replace("hh", "HH").replace("HH", "\0").replace('h', "HH").replace('\0', "HH")
+        });
+    }
+    let plain = words(|p| p.replace("HH", "h").replace('H', "h"));
+    if plain == format {
+        return plain;
+    }
+    // AM or PM goes after the minutes, or the seconds.
+    let at = plain.rfind("ss").or_else(|| plain.rfind("mm")).map_or(plain.len(), |i| i + 2);
+    let gap = if plain.contains('\n') { "\n" } else { " " };
+    format!("{}{gap}AP{}", &plain[..at], &plain[at..])
+}
+
 fn clock_format() -> String {
     let center = shell::get(&["bar", "layout", "center"]).and_then(|v| v.as_array().cloned()).unwrap_or_default();
     let all = read_entries().into_iter().flatten().chain(center);
@@ -865,6 +921,21 @@ mod tests {
 
     fn slot(section: &str, index: usize) -> Slot {
         Slot { section: section.into(), index, id: "x".into() }
+    }
+
+    #[test]
+    fn clock_formats_change_only_their_hours() {
+        for (long, short) in [
+            ("ddd d MMM HH:mm", "ddd d MMM h:mm AP"),
+            ("dddd HH:mm:ss", "dddd h:mm:ss AP"),
+            ("HH\n—\nmm", "h\n—\nmm\nAP"),
+            ("HH 'h' mm", "h 'h' mm AP"),
+        ] {
+            assert_eq!(clock_hours(long, true), short);
+            assert_eq!(clock_hours(short, false), long);
+            assert_eq!(clock_hours(short, true), short);
+        }
+        assert_eq!(clock_hours("d MMMM 'W'ww yyyy", true), "d MMMM 'W'ww yyyy");
     }
 
     #[test]

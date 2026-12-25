@@ -935,11 +935,9 @@ fn labels_in(row: &gtk::Box) -> Vec<gtk::Label> {
     out
 }
 
-/// NyxOS: your own services, and the system's to look at (they're turned on and off as
-/// system settings).
-pub fn user_and_system_lists(page: &Page) {
+/// Your own services: they run as you, so changing them needs no password.
+pub fn your_services(page: &Page) {
     section(page, "Your services", "Run as you, started when you sign in.", true, list(true), true);
-    section(page, "Running on this computer", "The whole computer's services, for reference.", false, list(false), false);
 }
 
 fn section(page: &Page, title: &str, note: &str, user: bool, units: Vec<Unit>, can_edit: bool) {

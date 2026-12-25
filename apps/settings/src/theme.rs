@@ -33,8 +33,8 @@ pub fn install() {
             include_str!("style/assistant.css"),
             include_str!("style/ai.css"),
             include_str!("style/system.css"),
-            include_str!("style/nyxos.css"),
-            include_str!("style/nyxos2.css"),
+            include_str!("style/pages.css"),
+            include_str!("style/pages2.css"),
             include_str!("style/type.css")
         ),
         no_glow_css: "\n.theme-card.selected, .toast { box-shadow: 0 0 0 1px alpha(@theme_accent, 0.6); }\n\

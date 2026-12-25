@@ -1,4 +1,4 @@
-//! NyxOS's Accounts tabs: You (you, how you sign in, the ways to your accounts) and
+//! Accounts' tabs: You (you, how you sign in, the ways to your accounts) and
 //! Online (the accounts your apps use); VPN and Users are tabs of their own.
 
 use super::users::avatar;
@@ -8,7 +8,7 @@ use crate::widgets::{self, Page};
 use crate::window;
 use gtk::prelude::*;
 
-/// Accounts › Online (NyxOS): the accounts your apps use and storage-only ones, with
+/// Accounts › Online: the accounts your apps use and storage-only ones, with
 /// the account picked on the right. VPN accounts have their own tab.
 pub fn online(page: &Page) {
     if vpn_accounts::adding() {
@@ -19,7 +19,7 @@ pub fn online(page: &Page) {
     native_accounts::build_with_preview(page, &pv);
 }
 
-/// Accounts › You (NyxOS): you, how you sign in, and the ways to your accounts; on the
+/// Accounts › You: you, how you sign in, and the ways to your accounts; on the
 /// right, you and what's connected.
 pub fn you_page(page: &Page) {
     let me = acc::me();
@@ -32,8 +32,11 @@ pub fn you_page(page: &Page) {
     pv.head("You", "", &[]);
     let (hero, _, _) = crate::kit::rich_hero(Some(avatar(&full, &me, 84).upcast_ref()), &name, "Signed in on this computer");
     pv.add(&hero);
-    let (metrics, values) =
-        crate::kit::rich_metrics(&[("…", "Online"), (&vpn_accounts::count().to_string(), "VPN"), (if admin { "Admin" } else { "Standard" }, "Role")]);
+    let (metrics, values) = crate::kit::rich_metrics(&[
+        ("…", "Online"),
+        (&vpn_accounts::count().to_string(), "VPN"),
+        (if admin { "Admin" } else { "Standard" }, "Role"),
+    ]);
     pv.add(&metrics);
     let card = crate::kit::rich_card();
     pv.add(&card);

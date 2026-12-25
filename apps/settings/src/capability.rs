@@ -27,7 +27,6 @@ const PROGRAMS: &[&str] = &[
     "nyx-assistant",
     "nyx-authctl",
     "nyx-shellctl",
-    "nyx-system",
     "nyx",
     "hyprsunset",
     "lpstat",
@@ -62,7 +61,6 @@ const PROGRAMS: &[&str] = &[
 const BUS: &[(bool, &str)] = &[
     (false, "io.github.design_nexus.nyx.Notifications"),
     (false, "io.github.design_nexus.nyx.Theme"),
-    (true, "io.github.nyxos_project.System"),
     (true, "org.bluez"),
     (true, "org.freedesktop.UPower"),
     (true, "net.hadess.PowerProfiles"),
@@ -121,7 +119,7 @@ pub fn reason(id: &str) -> Option<String> {
     registry().get(id).and_then(|c| c.reason)
 }
 
-/// Whether the program is installed (on `PATH` or a NyxOS profile).
+/// Whether the program is installed (on `PATH`).
 pub fn program(name: &str) -> bool {
     state(&format!("program:{name}")).is_available()
 }
@@ -178,15 +176,6 @@ fn apply(w: &gtk::Widget, needs: &[&str], tooltip: Option<&str>) {
         }
         Visibility::Hidden => w.set_visible(false),
     }
-}
-
-/// Show `widget` only when everything in `needs` is there, and keep it so as that
-/// changes.
-pub fn bind(widget: &impl IsA<gtk::Widget>, needs: &'static [&'static str]) {
-    let w = widget.upcast_ref::<gtk::Widget>();
-    let tooltip = w.tooltip_text().map(|t| t.to_string());
-    apply(w, needs, tooltip.as_deref());
-    BOUND.with(|b| b.borrow_mut().push((w.downgrade(), needs, tooltip)));
 }
 
 thread_local! {

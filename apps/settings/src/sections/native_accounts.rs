@@ -733,7 +733,7 @@ fn setup_account(provider: &'static str) {
                     .and_then(|p| p.parent()?.parent().map(|p| p.join("share/doc/nyx-accounts/PROVIDERS.md")))
                     .unwrap_or(personal)
             };
-            // NyxOS installs no copy of the guide; the published one is the same text.
+            // Without a copy of the guide, the published one is the same text.
             let uri = if path.exists() {
                 gtk::gio::File::for_path(path).uri().to_string()
             } else {

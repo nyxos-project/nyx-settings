@@ -1,5 +1,4 @@
-//! NyxOS's sidebar: its fourteen categories (the Settings mockup's), the pages it names
-//! its own way, the pages it opens from inside another (a drill-in under that page's
+//! The sidebar: its thirteen categories, the pages it names its own way, the pages it opens from inside another (a drill-in under that page's
 //! tab), and the pages that are its own (the system pages, and Accounts).
 
 use crate::sections::{Build, Section};
@@ -77,10 +76,14 @@ pub fn group(id: &str, group: &'static str) -> &'static str {
 /// their own: the tab they belong to.
 pub fn parent(id: &str) -> Option<&'static str> {
     Some(match id {
-        "plugins" => "nyx-bar",
+        "plugins" => "bar",
         "workspace-profiles" => "workspaces",
-        "assistant-appearance" | "assistant-voice" | "assistant-permissions" | "assistant-activity"
-        | "assistant-performance" | "assistant-models" => "assistant",
+        "assistant-appearance"
+        | "assistant-voice"
+        | "assistant-permissions"
+        | "assistant-activity"
+        | "assistant-performance"
+        | "assistant-models" => "assistant",
         "local-ai-models" => "local-ai",
         _ => return None,
     })
@@ -97,8 +100,8 @@ const FIRST: &[&str] = &[
     "look",
     "displays",
     "nightlight",
-    "nyx-bar",
     "bar",
+    "nyx-bar",
     "dock",
     "switcher",
     "control-center",
@@ -134,11 +137,7 @@ const FIRST: &[&str] = &[
     "about",
 ];
 
-fn never() -> bool {
-    false
-}
-
-/// Nyx apps come from the System Manager here (Store and Welcome), so that page goes.
+/// Put every page in its category, with its name there, and in order.
 pub fn apply(list: &mut [Section]) {
     for s in list.iter_mut() {
         s.group = group(s.id, s.group);
@@ -147,7 +146,8 @@ pub fn apply(list: &mut [Section]) {
             "online-accounts" => "Online",
             "accounts" => "Users",
             "theme" => "Theme",
-            "nyx-bar" => "Bar",
+            "bar" => "Bar",
+            "nyx-bar" => "Nyx Bar",
             "plugins" => "Plugins",
             "workspace-profiles" => "Profiles",
             "workspaces" => "Windows",
@@ -169,6 +169,7 @@ pub fn apply(list: &mut [Section]) {
             "look" => "Gaps, borders, glass, and motion.",
             "displays" => "Arrange and size your screens.",
             "nightlight" => "Warmer colors in the evening.",
+            "bar" => "Where it sits, its look, and notifications.",
             "nyx-bar" => "Size, icons, clock, and layout.",
             "plugins" => "Install and arrange modules.",
             "workspace-profiles" => "Named sets like Work and Home, each with its own workspaces.",
@@ -210,19 +211,10 @@ pub fn apply(list: &mut [Section]) {
         };
         let own: Option<fn(&crate::widgets::Page)> = match s.id {
             "online-accounts" => Some(super::accounts::online),
-            "accounts" => Some(super::users::build),
-            "region" => Some(super::region::region),
-            "services" => Some(super::pages::services),
-            "software" => Some(super::pages::software),
-            "boot" => Some(super::pages::boot),
-            "idle" => Some(super::lock::build),
             _ => None,
         };
         if let Some(build) = own {
             s.build = Build::Native(build);
-        }
-        if s.id == "nyx" {
-            s.visible = never;
         }
     }
     list.sort_by_key(|s| {
@@ -287,7 +279,7 @@ mod tests {
         assert_eq!(first("System"), Some("region"));
         assert_eq!(first("Security"), Some("sign-in"));
         assert_eq!(first("Apps & Defaults"), Some("apps"));
-        assert_eq!(first("Desktop"), Some("nyx-bar"));
+        assert_eq!(first("Desktop"), Some("bar"));
         assert_eq!(first("AI"), Some("assistant"));
         assert_eq!(first("Network"), Some("network"));
     }

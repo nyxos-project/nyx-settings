@@ -1,4 +1,4 @@
-//! Nyx Bar's arrangement (NyxOS): the left, center and right sections of
+//! Nyx Bar's arrangement: the left, center and right sections of
 //! `~/.config/nyx/bar.toml`, their order, pills (entries sharing one background),
 //! dividers and where other plugins go (`"*"`). Rows move by dragging or with their
 //! buttons. The layout comes from `nyx-bar --layout-json` (through every layer); the first
@@ -197,7 +197,7 @@ pub fn write_sections(doc: &mut DocumentMut, l: &Layout) {
     }
 }
 
-/// Back to NyxOS's layout: the user's file no longer sets the sections.
+/// Back to its own layout: the user's file no longer sets the sections.
 pub fn reset(doc: &mut DocumentMut) {
     for s in SECTIONS {
         doc.remove(s);

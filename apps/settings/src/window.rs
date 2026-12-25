@@ -243,6 +243,7 @@ pub fn present(app: &gtk::Application, section: Option<&str>) {
     }
     // Bring the keyboard backlight timeout helper back if it isn't running.
     crate::cmd::background(crate::backend::kbdidle::ensure_running, |_| {});
+    crate::cmd::background(crate::backend::awayidle::ensure_running, |_| {});
     // Keep the theme hook that re-applies the chosen icon theme and extension settings in place.
     crate::cmd::background(crate::backend::themehook::ensure, |_| {});
     // Look for updates (at most every 20 hours); announce a new Settings once, and
@@ -1113,8 +1114,6 @@ fn ensure_built(id: &'static str) {
         .sections
         .iter()
         .filter(|s| crate::platform::parent_tab(s.id) == Some(sid) && s.shown())
-        // Pages their tab already links in place.
-        .filter(|s| !(s.id == "plugins" && sid == "nyx-bar"))
         .map(|s| (s.id, s.title, s.description))
         .collect();
     if !children.is_empty() {
@@ -1183,6 +1182,10 @@ pub fn capabilities_changed(changes: &[nyx_capability::Change]) {
     }
     refill_nav();
     for s in &affected {
+        // A Nyx app was installed or removed: its page, or the offer of it.
+        if s.needs.iter().any(|n| n.starts_with("program:nyx-") && changes.iter().any(|c| c.id == *n)) {
+            rebuild_if_built(s.id);
+        }
         show_availability(s);
     }
 }

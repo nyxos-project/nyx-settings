@@ -117,12 +117,8 @@ fn hero(page: &Page) -> Hero {
     grid.set_column_homogeneous(true);
     grid.set_column_spacing(14);
     grid.set_row_spacing(12);
-    let nyxos = crate::platform::PLATFORM == crate::platform::Platform::NyxOS;
-    let (omarchy, channel) = if nyxos {
-        (String::new(), String::new())
-    } else {
-        (cmd::output(&["omarchy-version"]).unwrap_or_default(), cmd::output(&["omarchy-version-channel"]).unwrap_or_default())
-    };
+    let omarchy = cmd::output(&["omarchy-version"]).unwrap_or_default();
+    let channel = cmd::output(&["omarchy-version-channel"]).unwrap_or_default();
     let full_version = omarchy.clone();
     let omarchy = short_version(&omarchy);
     let omarchy = match (omarchy.is_empty(), channel.is_empty()) {
@@ -134,11 +130,10 @@ fn hero(page: &Page) -> Hero {
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v.get("tag").and_then(|x| x.as_str()).map(String::from))
         .unwrap_or_else(|| "—".into());
-    // Without Omarchy (NyxOS, say), the system's own name.
+    // Without Omarchy, the system's own name.
     let system = full_version.is_empty().then(os_name).flatten();
     let v = match &system {
         Some(name) => fact(&grid, 0, "System", name),
-        None if nyxos => fact(&grid, 0, "System", "NyxOS"),
         None => fact(&grid, 0, "Omarchy", &omarchy),
     };
     if !full_version.is_empty() {
@@ -577,6 +572,34 @@ fn list_block(list: &gtk::Box, title: &str, desc: &str, pkgs: &[pkgupdates::Pkg]
     list.append(&wrap);
 }
 
+thread_local! {
+    /// Home's number in the sidebar: updates waiting, and what else needs you.
+    static WAITING: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+    /// Apps and developer tools waiting, which the package check doesn't list.
+    static OTHERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count the apps and developer tools waiting too, and show them if that changes the number.
+fn count_others(ui: &Rc<UpdatesUi>) {
+    let ui = ui.clone();
+    crate::platform::updates::waiting(move |list, _| {
+        let n = list.iter().filter(|(name, kind)| matches!(*kind, "apps" | "tools") && name != "Settings").count();
+        if OTHERS.replace(n) != n {
+            show_updates(&ui, &pkgupdates::cached(), false);
+        }
+    });
+}
+
+/// Count updates or needs (the one given) into the sidebar's number.
+pub(crate) fn badge(updates: Option<usize>, needs: Option<usize>) {
+    let (u, n) = WAITING.with(|w| {
+        let (u, n) = w.get();
+        w.set((updates.unwrap_or(u), needs.unwrap_or(n)));
+        w.get()
+    });
+    window::set_nav_badge("home", (u + n > 0).then(|| (u + n).to_string()).as_deref());
+}
+
 struct UpdatesUi {
     list: gtk::Box,
     hero: Rc<Hero>,
@@ -594,7 +617,8 @@ fn show_updates(ui: &Rc<UpdatesUi>, s: &pkgupdates::Status, checking: bool) {
 
     let app = updates::cached();
     let ext_count = app.extensions.len();
-    let total = s.count() + ext_count + usize::from(app.settings_update());
+    let others = OTHERS.get();
+    let total = s.count() + others + ext_count + usize::from(app.settings_update());
 
     // The hero badge and the sidebar.
     let h = &ui.hero;
@@ -613,7 +637,7 @@ fn show_updates(ui: &Rc<UpdatesUi>, s: &pkgupdates::Status, checking: bool) {
     } else {
         h.badge.add_css_class("pending")
     }
-    window::set_nav_badge("home", (total > 0).then(|| total.to_string()).as_deref());
+    badge(Some(total), None);
 
     let title = if checking {
         "Checking for updates…".to_string()
@@ -669,6 +693,13 @@ fn show_updates(ui: &Rc<UpdatesUi>, s: &pkgupdates::Status, checking: bool) {
     list_block(list, "System packages", "From the Arch and Omarchy repositories.", &s.system, s.system.len() <= 8);
     list_block(list, "AUR", "Built from the Arch User Repository.", &s.aur, s.aur.len() <= 8);
     list_block(list, "Firmware", "Device firmware from LVFS (fwupd).", &s.firmware, true);
+    if others > 0 {
+        let (r, _) = widgets::nav_row(None, "Apps and developer tools", "On System → Updates", &others.to_string(), || {
+            window::navigate("updates")
+        });
+        widgets::keywords("flatpak mise uv nyx apps tools");
+        list.append(&r);
+    }
 }
 
 fn run_check(ui: &Rc<UpdatesUi>, force: bool) {
@@ -681,6 +712,7 @@ fn run_check(ui: &Rc<UpdatesUi>, force: bool) {
         },
         move |(s, app)| {
             show_updates(&ui, &s, false);
+            count_others(&ui);
             if let Some(app) = app {
                 window::after_update_check(app);
             }
@@ -696,6 +728,7 @@ pub(crate) fn updates_group(page: &Page, hero: Rc<Hero>) {
         run_check(&ui, false);
     } else {
         show_updates(&ui, &cached, false);
+        count_others(&ui);
     }
     let (root, target) = (page.root.clone(), g.wrapper.clone());
     hero.badge.connect_clicked(move |_| {
@@ -717,13 +750,9 @@ fn quick_actions(page: &Page) {
         crate::kit::action_tile("system-lock-screen-symbolic", "Lock", false, || cmd::spawn(crate::platform::lock_command()))
             .upcast(),
     );
-    // Omarchy's snapshots; NyxOS rolls back to an earlier system (Updates) instead.
-    if crate::platform::PLATFORM == crate::platform::Platform::Omarchy {
+    {
         let snap = crate::kit::action_tile("document-open-recent-symbolic", "Snapshot", false, || {
-            cmd::run_async(&["omarchy-snapshot", "create"], move |r| match r {
-                Ok(_) => window::toast("Snapshot created"),
-                Err(e) => window::toast(&format!("{e}")),
-            });
+            crate::platform::snapshots::create();
         });
         snap.set_tooltip_text(Some("Save the system as it is now, so you can roll back"));
         tiles.push(snap.upcast());
@@ -826,7 +855,7 @@ pub fn build(page: &Page) {
     // What you'd do, on the left: this computer, quick settings, updates, the session.
     let hero = Rc::new(hero(page));
     quick_settings(page);
-    crate::platform::home_updates(page, hero.clone());
+    crate::platform::home::home_updates(page, hero.clone());
     quick_actions(page);
     start_sampling(page, gauges, act, hero);
 }

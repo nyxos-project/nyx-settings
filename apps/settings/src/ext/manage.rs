@@ -10,7 +10,7 @@ use std::process::Command;
 use std::time::Duration;
 
 /// The catalog on GitHub. `SETTINGS_EXT_INDEX` (a URL or a file) replaces it, for testing.
-pub const INDEX_URL: &str = "https://raw.githubusercontent.com/design-nexus/nyx-settings/main/extensions/index.json";
+pub const INDEX_URL: &str = "https://raw.githubusercontent.com/nyxos-project/nyx-settings/main/extensions/index.json";
 
 /// Where extensions came from before they moved into the nyx repository.
 const OLD_REPO: &str = "settings-extensions";
@@ -247,6 +247,18 @@ pub fn set_enabled(id: &str, on: bool) {
             p.disabled_extensions.push(id.to_string());
         }
     });
+    if !on {
+        forget_hypr(id);
+    }
+}
+
+/// Take away what the extension added to Hyprland (its keys); it writes it again when
+/// it's next used.
+fn forget_hypr(id: &str) {
+    let file = paths::config_home().join("hypr/extensions").join(format!("{id}.lua"));
+    if std::fs::remove_file(file).is_ok() {
+        crate::backend::hypr::reload();
+    }
 }
 
 pub fn remove(ext: &Extension) -> Result<()> {
@@ -260,6 +272,7 @@ pub fn remove(ext: &Extension) -> Result<()> {
     }
     std::fs::remove_dir_all(&ext.root).with_context(|| format!("couldn't remove {}", paths::pretty(&ext.root)))?;
     super::forget_pages(ext.id());
+    forget_hypr(ext.id());
     if !super::enabled(ext.id()) {
         set_enabled(ext.id(), true);
     }

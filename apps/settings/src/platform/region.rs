@@ -1,19 +1,29 @@
-//! NyxOS's Time & Language: the time zone, language and formats, the keyboard layout
-//! and this computer's name, applied together as one rebuild. Beside them, the picked
+//! Time & Language: the time zone, language and formats, the keyboard layout and this
+//! computer's name, applied together. Beside them, the picked
 //! zone on a world map with the time there, the formats in the picked language, and
 //! the name as the network sees it.
 
 use super::pending::{Pending, RowMark};
-use crate::platform::nyxos::{self, mark_system};
+use super::system::{self, Change};
+use super::widgets::{capped, mark_system, shrinkable};
+use crate::sections::accounts::run_admin;
+use crate::sections::region as names;
 use crate::sketch;
 use crate::widgets::{self, Page};
 use crate::{cmd, window};
 use gtk::glib;
 use gtk::prelude::*;
-use nyx_system_proto::{Change, valid_hostname};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+
+/// Letters, digits and dashes, not at either end, up to 63.
+fn valid_hostname(s: &str) -> bool {
+    (1..=63).contains(&s.len())
+        && !s.starts_with('-')
+        && !s.ends_with('-')
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
 
 fn options(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
     pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
@@ -77,6 +87,42 @@ const KEYBOARDS: &[(&str, &str)] = &[
 fn with_current(mut list: Vec<(String, String)>, current: &str) -> Vec<(String, String)> {
     if !current.is_empty() && !list.iter().any(|(id, _)| id == current) {
         list.insert(0, (current.to_string(), current.to_string()));
+    }
+    list
+}
+
+/// The languages on this computer, then the usual ones, which are installed when chosen;
+/// `current` is always among them.
+fn languages(current: &str) -> Vec<(String, String)> {
+    thread_local! {
+        static BUILT: RefCell<Option<Vec<(String, String)>>> = const { RefCell::new(None) };
+    }
+    let built = BUILT.with(|b| {
+        b.borrow_mut()
+            .get_or_insert_with(|| {
+                cmd::output(&["locale", "-a"])
+                    .unwrap_or_default()
+                    .lines()
+                    .filter(|l| l.contains("utf8"))
+                    .map(|l| l.replace(".utf8", ".UTF-8"))
+                    .map(|l| {
+                        let name = names::locale_name(&l);
+                        (l, name)
+                    })
+                    .collect()
+            })
+            .clone()
+    });
+    let known = options(LOCALES);
+    let mut list: Vec<(String, String)> =
+        built.into_iter().map(|(l, name)| known.iter().find(|k| k.0 == l).cloned().unwrap_or((l, name))).collect();
+    for k in known {
+        if !list.iter().any(|x| x.0 == k.0) {
+            list.push(k);
+        }
+    }
+    if !current.is_empty() && !list.iter().any(|x| x.0 == current) {
+        list.insert(0, (current.to_string(), names::locale_name(current)));
     }
     list
 }
@@ -231,6 +277,8 @@ const LAND: [&[(u8, u8)]; 24] = [
 struct MapView {
     zone: String,
     was: Option<String>,
+    /// Whether times read on a 12-hour clock.
+    twelve: bool,
 }
 
 fn draw_map(cr: &gtk::cairo::Context, p: &sketch::Pal, accent: sketch::Rgb, w: f64, h: f64, v: &MapView) {
@@ -330,7 +378,27 @@ fn draw_map(cr: &gtk::cairo::Context, p: &sketch::Pal, accent: sketch::Rgb, w: f
         pin(was, false);
     }
     pin(&v.zone, true);
+    // A few cities elsewhere, with their time.
+    cr.select_font_face("sans-serif", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
+    cr.set_font_size(9.5);
+    let others = OTHERS.iter().filter(|z| **z != v.zone && v.was.as_deref() != Some(*z) && offset(z) != offset(&v.zone));
+    for zone in others.take(3) {
+        let Some(place) = places.get(*zone) else { continue };
+        let (x, y) = (px(place.lon), py(place.lat));
+        sketch::set(cr, p.text, 0.85);
+        cr.arc(x, y, 2.5, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+        let text = format!("{} {}", city(zone), time_text(zone, v.twelve));
+        let Ok(e) = cr.text_extents(&text) else { continue };
+        sketch::set(cr, p.text, 0.75);
+        cr.move_to(if x + 7.0 + e.width() < w - 4.0 { x + 7.0 } else { x - 7.0 - e.width() }, y + 3.5);
+        let _ = cr.show_text(&text);
+        cr.new_path();
+    }
 }
+
+/// Cities whose time the map shows besides yours.
+const OTHERS: [&str; 5] = ["Europe/London", "Asia/Tokyo", "Australia/Sydney", "America/New_York", "Asia/Kolkata"];
 
 /// The map's key: the new zone, where the computer is now, and night.
 fn legend(changed: bool) -> gtk::Box {
@@ -365,6 +433,8 @@ struct Formats {
     number: String,
     money: String,
     week: String,
+    measure: String,
+    paper: String,
 }
 
 /// `en_GB.UTF-8` and `en_GB.utf8` alike.
@@ -372,7 +442,7 @@ fn normal_locale(l: &str) -> String {
     l.to_lowercase().replace("utf-8", "utf8")
 }
 
-fn installed(locale: &str) -> bool {
+pub(super) fn installed(locale: &str) -> bool {
     let want = normal_locale(locale);
     cmd::output(&["locale", "-a"]).is_some_and(|all| all.lines().any(|l| normal_locale(l.trim()) == want))
 }
@@ -393,7 +463,7 @@ fn grouped(int: u64, cents: u64, group: &str, point: &str) -> String {
     let digits = int.to_string();
     let mut out = String::new();
     for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push_str(group);
         }
         out.push(ch);
@@ -421,6 +491,9 @@ fn formats(locale: &str, zone: &str) -> Option<Formats> {
             "first_weekday",
             "week-1stday",
             "t_fmt",
+            "measurement",
+            "height",
+            "width",
         ],
     )?;
     let k: HashMap<&str, String> =
@@ -444,7 +517,18 @@ fn formats(locale: &str, zone: &str) -> Option<Formats> {
         Some(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][dow as usize].to_string())
     })()
     .unwrap_or_default();
-    Some(Formats { date, twelve_hour, number, money, week })
+    let measure = match get("measurement").as_str() {
+        "1" => "Metres, kilograms, °C",
+        "2" => "Feet, pounds, °F",
+        _ => "",
+    };
+    let paper = match (get("width").as_str(), get("height").as_str()) {
+        ("210", "297") => "A4".to_string(),
+        ("216", "279") => "Letter".to_string(),
+        ("", _) | (_, "") => String::new(),
+        (w, h) => format!("{w} × {h} mm"),
+    };
+    Some(Formats { date, twelve_hour, number, money, week, measure: measure.into(), paper })
 }
 
 /// The time in `zone`, the way a language writes it.
@@ -464,12 +548,14 @@ struct Samples {
     note: gtk::Label,
 }
 
-const SAMPLE_ROWS: [(&str, &str); 5] = [
+const SAMPLE_ROWS: [(&str, &str); 7] = [
     ("x-office-calendar-symbolic", "Date"),
     ("preferences-system-time-symbolic", "Time"),
     ("accessories-calculator-symbolic", "Numbers"),
     ("emblem-documents-symbolic", "Money"),
     ("view-grid-symbolic", "Weeks start on"),
+    ("find-location-symbolic", "Measurements"),
+    ("document-print-symbolic", "Paper"),
 ];
 
 impl Samples {
@@ -523,8 +609,10 @@ impl Samples {
         self.note.set_text(&format!("{language} isn't installed on this computer yet; its formats show once it's applied."));
         let Some(f) = shown.or(now) else { return };
         let old = if changed { now.filter(|_| picked.is_some()) } else { None };
-        let values =
-            |f: &Formats| [f.date.clone(), time_text(zone, f.twelve_hour), f.number.clone(), f.money.clone(), f.week.clone()];
+        let values = |f: &Formats| {
+            let time = time_text(zone, f.twelve_hour);
+            [f.date.clone(), time, f.number.clone(), f.money.clone(), f.week.clone(), f.measure.clone(), f.paper.clone()]
+        };
         let new = values(f);
         let was = old.map(values);
         for (i, (icon, name)) in SAMPLE_ROWS.iter().enumerate() {
@@ -592,12 +680,14 @@ impl Picture {
                 line.push(ahead_of(o - o0, &city(&st.zone_now)));
             }
         }
+        line.extend(names::clock_change(zone));
         self.line.set_text(&line.join(" · "));
         let twelve = st.formats.as_ref().or(st.formats_now.as_ref()).is_some_and(|f| f.twelve_hour);
         self.clock.set_text(&time_text(zone, twelve));
         {
             let mut v = self.view.borrow_mut();
             v.zone = zone.clone();
+            v.twelve = twelve;
             v.was = (zone != &st.zone_now && places.contains_key(&st.zone_now)).then(|| st.zone_now.clone());
         }
         self.map.queue_draw();
@@ -606,8 +696,8 @@ impl Picture {
         }
         self.legend_slot.append(&legend(zone != &st.zone_now));
         let changed = st.locale != st.locale_now;
-        let language = label_of(&with_current(options(LOCALES), &st.locale), &st.locale);
-        let language_now = label_of(&with_current(options(LOCALES), &st.locale_now), &st.locale_now);
+        let language = label_of(&languages(&st.locale), &st.locale);
+        let language_now = label_of(&languages(&st.locale_now), &st.locale_now);
         self.samples.show(&language, &language_now, changed, st.checked, zone, st.formats_now.as_ref(), st.formats.as_ref());
     }
 }
@@ -646,19 +736,22 @@ fn name_card(name: &str) -> (gtk::Box, gtk::Label, gtk::Label) {
 fn cap_control(row: &gtk::Box, max: i32) {
     if let Some(control) = row.last_child() {
         row.remove(&control);
-        let c = nyxos::capped(&control, max);
+        let c = capped(&control, max);
         c.set_valign(gtk::Align::Center);
         row.append(&c);
     }
 }
 
 pub fn region(page: &Page) {
-    let s = nyxos::settings();
+    let s = system::settings();
     let pending = Pending::new("region");
 
     let tz_now =
         cmd::output(&["timedatectl", "show", "-p", "Timezone", "--value"]).map(|t| t.trim().to_string()).unwrap_or_default();
-    let lang = s.locale.clone().or_else(|| std::env::var("LANG").ok()).unwrap_or_else(|| "en_US.UTF-8".into());
+    let lang = [s.locale.clone(), std::env::var("LANG").unwrap_or_default()]
+        .into_iter()
+        .find(|l| !l.is_empty())
+        .unwrap_or_else(|| "C".into());
     let state = Rc::new(RefCell::new(State {
         zone_now: tz_now.clone(),
         zone: tz_now.clone(),
@@ -680,7 +773,7 @@ pub fn region(page: &Page) {
     if let Some(t) = &text {
         t.append(&line);
     }
-    let view = Rc::new(RefCell::new(MapView { zone: tz_now.clone(), was: None }));
+    let view = Rc::new(RefCell::new(MapView { zone: tz_now.clone(), was: None, twelve: false }));
     let card = pv.card();
     card.add_css_class("nxr-map");
     let map = {
@@ -689,7 +782,7 @@ pub fn region(page: &Page) {
     };
     card.append(&map);
     let legend_slot = widgets::hbox(0);
-    card.append(&nyxos::shrinkable(&legend_slot));
+    card.append(&shrinkable(&legend_slot));
 
     let cols = gtk::FlowBox::new();
     cols.add_css_class("nxr-cols");
@@ -709,7 +802,7 @@ pub fn region(page: &Page) {
         child.set_focusable(false);
         c = child.next_sibling();
     }
-    pv.add(&nyxos::shrinkable(&cols));
+    pv.add(&shrinkable(&cols));
 
     let picture = Rc::new(Picture { title, line, clock, map, view, legend_slot, samples });
     picture.show(&state.borrow());
@@ -745,7 +838,7 @@ pub fn region(page: &Page) {
     // The mockup's one list: the computer's name, the time zone and clock, the language
     // and formats; the keyboard and the time now under More.
     let g = page.group("");
-    let (r, entry) = widgets::entry_row("Computer name", "", &host, "nyxos", |_| {});
+    let (r, entry) = widgets::entry_row("Computer name", "", &host, "my-computer", |_| {});
     r.set_tooltip_text(Some("Seen by other computers."));
     mark_system(&r);
     let mark = Rc::new(RowMark::new(&r));
@@ -760,7 +853,7 @@ pub fn region(page: &Page) {
                 return;
             }
             let changed = name != now;
-            p.set_shown("hostname", changed.then(|| Change::Hostname { value: Some(name.clone()) }), &now, &name);
+            p.set_shown("hostname", changed.then(|| Change::Hostname(name.clone())), &now, &name);
             mark.set(changed.then_some(now.as_str()));
         };
         let c1 = check.clone();
@@ -786,12 +879,15 @@ pub fn region(page: &Page) {
     cap_control(&r, 130);
     g.add(&r);
 
-
-
+    // An older name (US/Central) says which zone it is.
+    let links = names::zone_links();
     let zones: Vec<(String, String)> = cmd::output(&["timedatectl", "list-timezones"])
         .unwrap_or_default()
         .lines()
-        .map(|z| (z.to_string(), z.replace('_', " ")))
+        .map(|z| match links.get(z) {
+            Some(target) => (z.to_string(), format!("{} ({z})", names::zone_name(target))),
+            None => (z.to_string(), z.replace('_', " ")),
+        })
         .collect();
     let zones = with_current(zones, &tz_now);
     let here = {
@@ -812,7 +908,7 @@ pub fn region(page: &Page) {
             let Some((z, label)) = zones.get(d.selected() as usize).cloned() else { return };
             let changed = z != now;
             let before = now.replace('_', " ");
-            p.set_shown("time-zone", changed.then(|| Change::TimeZone { value: Some(z.clone()) }), &before, &label);
+            p.set_shown("time-zone", changed.then(|| Change::TimeZone(z.clone())), &before, &label);
             mark.set(changed.then_some(before.as_str()));
             state.borrow_mut().zone = z;
             picture.show(&state.borrow());
@@ -824,39 +920,54 @@ pub fn region(page: &Page) {
     cap_control(&r, 130);
     g.add(&r);
     let ntp = cmd::output(&["timedatectl", "show", "-p", "NTP", "--value"]).is_some_and(|v| v.trim() == "yes");
+    let synced = cmd::output(&["timedatectl", "show", "-p", "NTPSynchronized", "--value"]).is_some_and(|v| v.trim() == "yes");
     let (r, _) = widgets::switch_row("Set time automatically", "", ntp, move |on| {
         if on == ntp {
             return;
         }
-        cmd::run_async(&["timedatectl", "set-ntp", if on { "true" } else { "false" }], move |r| match r {
-            Ok(_) => window::toast(if on { "Automatic time is on" } else { "Automatic time is off" }),
-            Err(e) => window::toast(&format!("Couldn't change it: {e}")),
-        });
+        let done = if on { "Automatic time is on" } else { "Automatic time is off" };
+        run_admin(&["set-ntp", if on { "1" } else { "0" }], None, done, "region");
     });
-    r.set_tooltip_text(Some("From the internet, kept in sync"));
+    r.set_tooltip_text(Some(match (ntp, synced) {
+        (false, _) => "Off: the clock keeps the time you set",
+        (true, true) => "From the internet · in sync",
+        (true, false) => "From the internet · not synced yet",
+    }));
     widgets::keywords("ntp network time sync clock automatic");
     g.add(&r);
-    // The bar's clock: 24-hour, or what the language uses.
-    let doc = crate::sections::nyxbar::read_user();
-    let hours = doc
-        .get("plugins")
-        .and_then(|p| p.get("nyx.clock"))
-        .and_then(|c| c.get("hours"))
-        .and_then(|h| h.as_str())
-        .unwrap_or("auto")
-        .to_string();
-    let twelve = state.borrow().formats_now.as_ref().is_some_and(|f| f.twelve_hour);
-    let on = hours == "24" || (hours == "auto" && !twelve);
-    let (r, _) = widgets::switch_row("24-hour time", "", on, |on| {
-        let mut doc = crate::sections::nyxbar::read_user();
-        crate::sections::nyxbar::set_plugin(&mut doc, "nyx.clock", "hours", if on { "24" } else { "12" });
-        crate::sections::nyxbar::write_user(&doc);
+    if !ntp {
+        let (r, e) = widgets::entry_row(
+            "Set the time",
+            "Date and time as 2026-01-31 14:05:00. Press Enter.",
+            "",
+            "2026-01-31 14:05:00",
+            |t| {
+                let t = t.trim();
+                if !t.is_empty() {
+                    run_admin(&["set-time", t], None, "Time set", "region");
+                }
+            },
+        );
+        e.set_width_chars(18);
+        widgets::keywords("manual date clock set by hand");
+        g.add(&r);
+    }
+    // The clocks on Omarchy's bar and Nyx Bar.
+    let (r, _) = widgets::switch_row("24-hour time", "", !crate::sections::barlayout::clock_twelve(), |on| {
+        if let Err(e) = crate::sections::barlayout::set_clock_twelve(!on) {
+            window::toast(&format!("Couldn't change it: {e}"));
+        }
+        if crate::capability::program("nyx-bar") {
+            let mut doc = crate::sections::nyxbar::read_user();
+            crate::sections::nyxbar::set_plugin(&mut doc, "nyx.clock", "hours", if on { "24" } else { "12" });
+            crate::sections::nyxbar::write_user(&doc);
+        }
     });
     r.set_tooltip_text(Some("The clock on the bar"));
     widgets::keywords("12-hour 24-hour clock am pm military");
     g.add(&r);
 
-    let locales = with_current(options(LOCALES), &lang);
+    let locales = languages(&lang);
     let normal = "Menus, dates, numbers and money.";
     let (r, _) = widgets::choice_row("Language", "", locales.clone(), &lang, |_| {});
     r.set_tooltip_text(Some(normal));
@@ -869,7 +980,7 @@ pub fn region(page: &Page) {
             let Some((l, label)) = list.get(d.selected() as usize).cloned() else { return };
             let changed = l != now;
             let before = label_of(&list, &now);
-            p.set_shown("locale", changed.then(|| Change::Locale { value: Some(l.clone()) }), &before, &label);
+            p.set_shown("locale", changed.then(|| Change::Locale(l.clone())), &before, &label);
             mark.set(changed.then_some(before.as_str()));
             {
                 let mut st = state.borrow_mut();
@@ -898,6 +1009,9 @@ pub fn region(page: &Page) {
     widgets::keywords("language locale format region translation");
     cap_control(&r, 130);
     g.add(&r);
+    let (r, _) = widgets::nav_row(None, "Add a language", "Install another to choose it above", "", names::add_language);
+    widgets::keywords("locale-gen generate install add language");
+    g.add(&r);
     let same = gtk::Label::new(Some("Same as language"));
     same.add_css_class("dim");
     g.add(&widgets::row("Formats", "Dates, numbers", Some(same.upcast_ref())));
@@ -907,9 +1021,12 @@ pub fn region(page: &Page) {
     let clock = cmd::output(&["date", "+%A %e %B, %H:%M"]).unwrap_or_default();
     let (r, _) = widgets::info_row("Now", clock.split_whitespace().collect::<Vec<_>>().join(" ").as_str());
     g.add(&r);
-    let kb = s.keyboard_layout.clone().unwrap_or_else(|| "us".into());
-    let keyboards = with_current(options(KEYBOARDS), &kb);
-    let (r, _) = widgets::choice_row("Keyboard layout", "Desktop and console", keyboards.clone(), &kb, |_| {});
+    let kb = if s.keyboard_layout.is_empty() { "us".to_string() } else { s.keyboard_layout.clone() };
+    let mut keyboards = options(KEYBOARDS);
+    if !keyboards.iter().any(|k| k.0 == kb) {
+        keyboards.insert(0, (kb.clone(), names::layout_name(&kb)));
+    }
+    let (r, _) = widgets::choice_row("Keyboard layout", "Sign-in screen and console", keyboards.clone(), &kb, |_| {});
     mark_system(&r);
     let mark = RowMark::new(&r);
     if let Some(dd) = r.last_child().and_downcast::<gtk::DropDown>() {
@@ -918,23 +1035,26 @@ pub fn region(page: &Page) {
             let Some((k, label)) = keyboards.get(d.selected() as usize).cloned() else { return };
             let changed = k != now;
             let before = label_of(&keyboards, &now);
-            p.set_shown("keyboard", changed.then(|| Change::KeyboardLayout { value: Some(k) }), &before, &label);
+            p.set_shown("keyboard", changed.then_some(Change::KeyboardLayout(k)), &before, &label);
             mark.set(changed.then_some(before.as_str()));
         });
     }
     widgets::keywords("keyboard layout xkb keymap");
     cap_control(&r, 130);
     g.add(&r);
-    let (r, _) = widgets::nav_row(
-        Some("preferences-desktop-keyboard-symbolic"),
-        "More layouts",
-        "To switch between",
-        "Keyboard",
-        || window::navigate("keyboard"),
-    );
+    let (r, _) =
+        widgets::nav_row(Some("preferences-desktop-keyboard-symbolic"), "More layouts", "To switch between", "Keyboard", || {
+            window::navigate("keyboard")
+        });
     widgets::keywords("layouts switch input sources");
     g.add(&r);
 
+    let (icon, text) = match (ntp, synced) {
+        (true, true) => ("emblem-ok-symbolic", "The clock is right: it's synced with the internet."),
+        (true, false) => ("dialog-information-symbolic", "Automatic time is on, but hasn't synced with the internet yet."),
+        (false, _) => ("dialog-information-symbolic", "Automatic time is off. The clock keeps the time you set."),
+    };
+    pv.foot(icon, text);
     pending.place(page);
 }
 

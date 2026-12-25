@@ -1145,7 +1145,7 @@ levelbar.part-usage trough {
   color: @theme_dim_text;
 }
 
-/* ---------- Changes applied together (NyxOS's system pages) ---------- */
+/* ---------- Changes applied together (system pages) ---------- */
 
 .changes-bar {
   margin-top: 16px;

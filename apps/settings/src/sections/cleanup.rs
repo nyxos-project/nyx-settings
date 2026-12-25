@@ -144,7 +144,7 @@ pub fn build(page: &Page) {
     widgets::keywords("disk usage space largest biggest folders du");
 
     let g = page.group("Clean up");
-    crate::platform::system_cleanup(&g);
+    omarchy_rows(&g);
     let trash = paths::home().join(".local/share/Trash");
     let t2 = trash.clone();
     cleanup_row(
@@ -187,12 +187,40 @@ pub fn build(page: &Page) {
             );
         },
     );
-    // NyxOS has no snapshots: its earlier generations are the way back (above).
-    if crate::platform::PLATFORM == crate::platform::Platform::Omarchy {
-        let (r, _) = widgets::nav_row(None, "Boot snapshots", "On System → Boot", "", || window::navigate("boot"));
-        g.add(&r);
-    }
+    old_snapshots(&g);
+    let (r, _) = widgets::nav_row(None, "Snapshots", "On System → Updates", "", || window::navigate("updates"));
+    g.add(&r);
     widgets::keywords("clean cleanup free space cache pacman orphans journal logs trash thumbnails snapshots");
+}
+
+/// Snapshots from before the last two weeks, but never the newest.
+fn old_snapshots(g: &widgets::Group) {
+    use crate::platform::snapshots;
+    const DAYS: i64 = 14;
+    let (r, b) = widgets::button_row("Old system snapshots", "Looking…", "Clean", |_| {});
+    r.set_tooltip_text(Some("Deletes the snapshots older than two weeks. The newest one always stays, for going back after a bad update."));
+    b.set_sensitive(false);
+    g.add(&r);
+    widgets::keywords("snapper snapshots generations old space free restore points");
+    snapshots::load(move |list| {
+        let say = |text: &str| {
+            if let Some(d) = crate::platform::pages::description_of(r.upcast_ref()) {
+                d.set_text(text);
+            }
+        };
+        let list = match list {
+            Ok(l) => l,
+            Err(e) => return say(&format!("They can't be listed: {e}")),
+        };
+        let cutoff = gtk::glib::real_time() / 1_000_000 - DAYS * 86_400;
+        let old: Vec<u32> = list.iter().skip(1).filter(|s| s.created < cutoff).map(|s| s.number).collect();
+        say(&format!("{} kept · {} older than two weeks", list.len() - old.len(), old.len()));
+        b.set_sensitive(!old.is_empty() && !crate::platform::busy());
+        b.connect_clicked(move |b| {
+            b.set_sensitive(false);
+            snapshots::delete(old.clone(), |_| window::rebuild_if_built("disks"));
+        });
+    });
 }
 
 /// A bar of how full, with the amount after it, as the mockup's space rows.

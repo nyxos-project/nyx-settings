@@ -24,7 +24,7 @@ fn my_ids() -> (String, String) {
 }
 
 fn need(program: &str, package: &'static str) -> bool {
-    cmd::present(program) || crate::platform::provide_tool(program, package)
+    cmd::present(program) || crate::platform::provide_tool(package)
 }
 
 fn entry(placeholder: &str, text: &str) -> gtk::Entry {
@@ -127,7 +127,7 @@ pub fn startup_dialog(part: Option<udisks::Part>) {
             if !mounts::valid_dir(&dir, &paths::home()) {
                 return Some("Use a folder inside /mnt, /media or your home folder.".into());
             }
-            if crate::platform::fstab().iter().any(|m| m.dir == dir) {
+            if crate::backend::mounts::fstab().iter().any(|m| m.dir == dir) {
                 return Some(format!("Something already mounts at {dir}."));
             }
             let mut opts = vec!["nofail".to_string(), "x-gvfs-show".to_string(), "x-udisks-auth".to_string()];
@@ -217,9 +217,7 @@ fn smb_dialog() {
     let ro = read_only_switch(&body);
     let test = gtk::Button::with_label("Test connection");
     test.set_halign(gtk::Align::Start);
-    if crate::platform::PLATFORM == crate::platform::Platform::Omarchy {
-        body.append(&test);
-    }
+    body.append(&test);
 
     let read = {
         let (server, share, user, pass, version, folder, on_demand, ro, name) = (
@@ -363,7 +361,7 @@ fn nfs_dialog() {
 
 /// `id`, or `id-2`, `id-3`… if a mount already has it.
 fn unique_id(id: &str) -> String {
-    let taken: Vec<String> = crate::platform::fstab().into_iter().map(|m| m.id).collect();
+    let taken: Vec<String> = crate::backend::mounts::fstab().into_iter().map(|m| m.id).collect();
     let mut out = id.to_string();
     let mut n = 2;
     while taken.contains(&out) {
@@ -541,16 +539,6 @@ fn remove_ssh(id: String) {
 
 // ---------- The page ----------
 
-fn kind_icon(k: &Kind) -> &'static str {
-    match k {
-        Kind::Drive => "drive-harddisk-symbolic",
-        Kind::Smb => "folder-remote-symbolic",
-        Kind::Nfs => "network-workgroup-symbolic",
-        Kind::Ssh => "utilities-terminal-symbolic",
-        Kind::Other => "folder-symbolic",
-    }
-}
-
 fn kind_name(k: &Kind) -> &'static str {
     match k {
         Kind::Drive => "A drive at startup",
@@ -578,23 +566,6 @@ fn status(dir: &str, now: &[(String, String)]) -> State {
     } else {
         State::Not
     }
-}
-
-fn state_chip(s: State) -> gtk::Box {
-    let (text, class) = match s {
-        State::Mounted => ("Mounted", "ok"),
-        State::Waiting => ("Mounts when opened", "accent"),
-        State::Not => ("Not mounted", ""),
-    };
-    let l = widgets::label(text, "cn-chip");
-    if !class.is_empty() {
-        l.add_css_class(class);
-    }
-    // In a box, so the card's padding for labels in rows doesn't reach it.
-    let b = widgets::hbox(0);
-    b.set_valign(gtk::Align::Center);
-    b.append(&l);
-    b
 }
 
 /// How a mount is removed: through the helper (a line Settings added to
@@ -634,7 +605,7 @@ struct Item {
 
 fn items() -> Vec<Item> {
     // Settings removes only the lines it added; the rest are yours.
-    let mut out: Vec<Item> = crate::platform::fstab()
+    let mut out: Vec<Item> = crate::backend::mounts::fstab()
         .into_iter()
         .filter(|m| !m.system)
         .map(|m| {
@@ -788,7 +759,7 @@ struct Ui {
 }
 
 pub fn build(page: &Page) {
-    if crate::platform::PLATFORM == crate::platform::Platform::NyxOS && cmd::present("sshfs") {
+    if cmd::present("sshfs") {
         cmd::background(
             || repair_ssh_units(&paths::home()),
             |r| {
@@ -873,7 +844,7 @@ fn list(page: &Page, ui: &Rc<Ui>) {
     // A plain button (so it gets the + glyph) that opens the kinds.
     let add = gtk::Button::with_label("Add");
     add.add_css_class("accent");
-    add.set_tooltip_text(Some(crate::platform::mounts_note()));
+    add.set_tooltip_text(Some("Adding one asks for your password once, then remembers it for a few minutes (Users can turn this off)."));
     let menu = widgets::vbox(2);
     let popover = gtk::Popover::new();
     for (_, name, _, _, open) in KINDS {
@@ -906,7 +877,7 @@ fn add_kinds(page: &Page) {
 }
 
 fn system_own(page: &Page) {
-    let system: Vec<Mount> = crate::platform::fstab().into_iter().filter(|m| m.system).collect();
+    let system: Vec<Mount> = crate::backend::mounts::fstab().into_iter().filter(|m| m.system).collect();
     if system.is_empty() {
         return;
     }

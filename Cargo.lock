@@ -1903,11 +1903,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nyx-platform"
-version = "0.1.0"
-source = "git+https://github.com/design-nexus/nyx-core.git?rev=344b15583175a0de74d8de1311cd528a6199da55#344b15583175a0de74d8de1311cd528a6199da55"
-
-[[package]]
 name = "nyx-settings"
 version = "0.1.1"
 dependencies = [
@@ -1924,9 +1919,7 @@ dependencies = [
  "nyx-desktop",
  "nyx-devices",
  "nyx-pim",
- "nyx-platform",
  "nyx-share-client",
- "nyx-system-proto",
  "nyx-theme",
  "nyx-ui",
  "serde",
@@ -1977,16 +1970,6 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
-]
-
-[[package]]
-name = "nyx-system-proto"
-version = "0.1.0"
-source = "git+https://github.com/design-nexus/nyx-system.git?rev=3f3c454cdf34cfce571a5ff3802a25817e9301f9#3f3c454cdf34cfce571a5ff3802a25817e9301f9"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
 ]
 
 [[package]]

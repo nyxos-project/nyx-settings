@@ -37,11 +37,6 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("command", "Run a command…"),
 ];
 
-/// Omarchy's command for a gesture, or NyxOS's own (the ones its Hyprland binds use).
-fn sys(omarchy: &'static str, nyxos: &'static str) -> &'static str {
-    if crate::platform::PLATFORM == crate::platform::Platform::NyxOS { nyxos } else { omarchy }
-}
-
 /// Actions that only make sense on the horizontal axis.
 pub fn horizontal_only(id: &str) -> bool {
     id == "workspace-follow"
@@ -218,26 +213,23 @@ fn action_body(action: &str, arg: Option<&str>, loop_count: Option<u32>) -> Opti
         "next-workspace" => format!("action = {}", dispatch("hl.dsp.focus({ workspace = \"e+1\" })")),
         "previous-workspace" => format!("action = {}", dispatch("hl.dsp.focus({ workspace = \"e-1\" })")),
         "last-workspace" => format!("action = {}", dispatch("hl.dsp.focus({ workspace = \"previous\" })")),
-        "menu" => format!("action = {}", exec(sys("omarchy-menu toggle root", "nyx-glimpse --toggle"))),
-        "apps" => format!("action = {}", exec(sys("omarchy-menu toggle apps", "nyx-glimpse --toggle"))),
+        "menu" => format!("action = {}", exec("omarchy-menu toggle root")),
+        "apps" => format!("action = {}", exec("omarchy-menu toggle apps")),
         "notifications" => {
-            format!("action = {}", exec(sys("omarchy-shell notifications showHistory", "nyx-notification-center --toggle")))
+            format!("action = {}", exec("omarchy-shell notifications showHistory"))
         }
-        "screenshot" => format!("action = {}", exec(sys("omarchy-capture-screenshot", "nyx-capture --capture"))),
-        "volume-up" => format!(
-            "action = {}",
-            exec(sys("omarchy-audio-output-volume raise", "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"))
-        ),
+        "screenshot" => format!("action = {}", exec("omarchy-capture-screenshot")),
+        "volume-up" => format!("action = {}", exec("omarchy-audio-output-volume raise")),
         "volume-down" => {
-            format!("action = {}", exec(sys("omarchy-audio-output-volume lower", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-")))
+            format!("action = {}", exec("omarchy-audio-output-volume lower"))
         }
-        "brightness-up" => format!("action = {}", exec(sys("omarchy-brightness-display +5%", "brightnessctl set 5%+"))),
-        "brightness-down" => format!("action = {}", exec(sys("omarchy-brightness-display 5%-", "brightnessctl set 5%-"))),
-        "lock" => format!("action = {}", exec(sys("omarchy-system-lock", "loginctl lock-session"))),
+        "brightness-up" => format!("action = {}", exec("omarchy-brightness-display +5%")),
+        "brightness-down" => format!("action = {}", exec("omarchy-brightness-display 5%-")),
+        "lock" => format!("action = {}", exec("omarchy-system-lock")),
         "glimpse" => format!("action = {}", exec("nyx-glimpse --toggle")),
         "app" => {
             let id = arg.map(str::trim).filter(|id| valid_app_id(id))?;
-            format!("action = {}", exec(&format!("{} {id}", sys("uwsm-app --", "uwsm app --"))))
+            format!("action = {}", exec(&format!("uwsm-app -- {id}")))
         }
         "command" => {
             let cmd = arg.map(str::trim).filter(|c| !c.is_empty())?;
@@ -333,70 +325,8 @@ pub fn persistent_upto(g: &Gestures) -> u32 {
     if g.enabled { g.loop_count.clamp(2, 10) } else { 0 }
 }
 
-/// The gestures NyxOS ships (`[[gestures]]` in `/etc/nyxos/defaults/hyprland.toml`), as
-/// fingers and direction; one tied to a Nyx app counts only when the app is installed.
-/// Empty on Omarchy.
-pub fn shipped() -> Vec<(u8, String)> {
-    let dir =
-        std::env::var_os("NYX_CONFIG_DEFAULTS").map(std::path::PathBuf::from).unwrap_or_else(|| "/etc/nyxos/defaults".into());
-    let Ok(text) = std::fs::read_to_string(dir.join("hyprland.toml")) else { return Vec::new() };
-    let Ok(table) = text.parse::<toml::Table>() else { return Vec::new() };
-    let Some(list) = table.get("gestures").and_then(toml::Value::as_array) else { return Vec::new() };
-    list.iter()
-        .filter_map(|g| {
-            let fingers = u8::try_from(g.get("fingers")?.as_integer()?).ok()?;
-            let direction = g.get("direction")?.as_str()?.to_string();
-            let installed =
-                g.get("app").and_then(toml::Value::as_str).is_none_or(|app| crate::cmd::present(&format!("nyx-{app}")));
-            installed.then_some((fingers, direction))
-        })
-        .collect()
-}
-
-/// Whether Hyprland would refuse `ours` because `theirs` (on the same fingers) is set.
-fn shadows(theirs: &str, ours: &str) -> bool {
-    let axis = |d: &str| match d {
-        "left" | "right" | "horizontal" => Some("horizontal"),
-        "up" | "down" | "vertical" => Some("vertical"),
-        _ => None,
-    };
-    theirs == ours
-        || (theirs == "horizontal" || theirs == "vertical" || ours == "horizontal" || ours == "vertical")
-            && axis(theirs).is_some()
-            && axis(theirs) == axis(ours)
-}
-
-/// Unset each shipped gesture one of `lines` would be shadowed by, before the first of them.
-fn unset_shipped(lines: &mut Vec<String>, shipped: &[(u8, String)]) {
-    let ours: Vec<(u8, String)> = lines
-        .iter()
-        .filter_map(|l| {
-            let rest = l.strip_prefix("hl.gesture({ fingers = ")?;
-            let (fingers, rest) = rest.split_once(", direction = \"")?;
-            let (direction, _) = rest.split_once('"')?;
-            Some((fingers.parse().ok()?, direction.to_string()))
-        })
-        .collect();
-    let mut unset: Vec<String> = Vec::new();
-    for (f, d) in shipped {
-        let line = format!("hl.gesture({{ fingers = {f}, direction = \"{d}\", action = \"unset\" }})");
-        if ours.iter().any(|(of, od)| of == f && shadows(d, od)) && !unset.contains(&line) {
-            unset.push(line);
-        }
-    }
-    if let Some(at) = lines.iter().position(|l| l.starts_with("hl.gesture(")) {
-        lines.splice(at..at, unset);
-    }
-}
-
 /// Lua lines for every configured gesture, plus the gesture options.
 pub fn lua(g: &Gestures) -> Vec<String> {
-    let mut out = lua_over(g);
-    unset_shipped(&mut out, &shipped());
-    out
-}
-
-fn lua_over(g: &Gestures) -> Vec<String> {
     let mut out = Vec::new();
     if !g.enabled {
         return out;
@@ -493,38 +423,6 @@ pub fn disable_foreign() -> anyhow::Result<usize> {
         n += count;
     }
     Ok(n)
-}
-
-#[cfg(test)]
-mod shipped_tests {
-    use super::*;
-
-    #[test]
-    fn shipped_gestures_on_the_same_fingers_and_axis_are_unset_first() {
-        let mut lines = vec![
-            "local x = 1".to_string(),
-            "hl.gesture({ fingers = 3, direction = \"horizontal\", action = \"workspace\" })".to_string(),
-            "hl.gesture({ fingers = 4, direction = \"left\", action = \"close\" })".to_string(),
-            "hl.gesture({ fingers = 4, direction = \"pinchout\", action = \"float\" })".to_string(),
-        ];
-        let shipped =
-            vec![(3, "horizontal".to_string()), (3, "up".to_string()), (4, "left".to_string()), (4, "pinchin".to_string())];
-        unset_shipped(&mut lines, &shipped);
-        assert_eq!(lines[0], "local x = 1");
-        assert_eq!(lines[1], "hl.gesture({ fingers = 3, direction = \"horizontal\", action = \"unset\" })");
-        assert_eq!(lines[2], "hl.gesture({ fingers = 4, direction = \"left\", action = \"unset\" })");
-        assert!(lines[3].contains("\"workspace\""));
-        assert_eq!(lines.len(), 6, "nothing unset that Settings doesn't replace");
-    }
-
-    #[test]
-    fn an_axis_shadows_its_directions() {
-        assert!(shadows("horizontal", "left"));
-        assert!(shadows("right", "horizontal"));
-        assert!(!shadows("left", "right"));
-        assert!(!shadows("horizontal", "up"));
-        assert!(!shadows("pinchin", "pinchout"));
-    }
 }
 
 #[cfg(test)]
@@ -708,7 +606,7 @@ mod tests {
         g.four.apps.insert("pinchout".into(), "firefox.desktop; rm -rf ~".into());
         assert!(line(&lua(&g), 4, "pinchout").is_empty(), "not a desktop entry id");
         g.four.apps.insert("pinchout".into(), "org.mozilla.firefox.desktop".into());
-        let launcher = sys("uwsm-app --", "uwsm app --");
+        let launcher = "uwsm-app --";
         assert!(line(&lua(&g), 4, "pinchout").contains(&format!("{launcher} org.mozilla.firefox.desktop")));
     }
 

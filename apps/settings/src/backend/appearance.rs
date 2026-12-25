@@ -29,8 +29,8 @@ pub fn save(c: &Config) -> anyhow::Result<()> {
     cmd::atomic_write(&config_file(), &toml::to_string_pretty(c)?)
 }
 
-/// The interface settings through GIO, not the `gsettings` command (NyxOS doesn't ship
-/// it). None when the schema isn't installed, where `Settings::new` would abort.
+/// The interface settings through GIO, not the `gsettings` command (which may
+/// be missing). None when the schema isn't installed, where `Settings::new` would abort.
 fn interface() -> Option<gio::Settings> {
     gio::SettingsSchemaSource::default()?.lookup(IFACE, true)?;
     Some(gio::Settings::new(IFACE))

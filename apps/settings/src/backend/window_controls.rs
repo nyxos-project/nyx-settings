@@ -1,5 +1,5 @@
 //! Adaptive window controls: `[window_controls]` in the `shell` settings, and whether
-//! NyxOS's decorations (the nyx-decor Hyprland plugin) run.
+//! the nyx-decor Hyprland plugin's decorations run.
 //!
 //! Nyx apps read `[window_controls]` from the settings layers themselves, also where
 //! Shell Core doesn't run (Omarchy). Where it runs it owns the settings and Settings

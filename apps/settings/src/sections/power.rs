@@ -475,49 +475,6 @@ fn draw_ring(cr: &gtk::cairo::Context, p: &sketch::Pal, section: sketch::Rgb, w:
     }
 }
 
-/// A battery drawn `level` full (0–1), with a bolt while charging.
-fn draw_battery(cr: &gtk::cairo::Context, p: &sketch::Pal, w: f64, h: f64, level: f64, charging: bool) {
-    let nub = 8.0;
-    let (bw, bh) = ((w - nub - 4.0).min(h * 1.75), h - 8.0);
-    let (x, y) = (2.0, 4.0);
-    sketch::rounded(cr, x, y, bw, bh, 12.0);
-    sketch::set(cr, p.dim, 0.55);
-    cr.set_line_width(2.5);
-    let _ = cr.stroke();
-    sketch::rounded(cr, x + bw + 3.0, y + bh * 0.33, nub - 2.0, bh * 0.34, 3.0);
-    sketch::set(cr, p.dim, 0.55);
-    let _ = cr.fill();
-    let inset = 7.0;
-    let fw = (bw - 2.0 * inset) * level.clamp(0.0, 1.0);
-    let low = level <= 0.15 && !charging;
-    let good = (0.30, 0.78, 0.40);
-    let c = if low { p.danger } else { good };
-    if fw > 0.5 {
-        let g = gtk::cairo::LinearGradient::new(0.0, y, 0.0, y + bh);
-        let top = sketch::mix(c, (1.0, 1.0, 1.0), 0.12);
-        g.add_color_stop_rgb(0.0, top.0, top.1, top.2);
-        g.add_color_stop_rgb(1.0, c.0, c.1, c.2);
-        sketch::rounded(cr, x + inset, y + inset, fw, bh - 2.0 * inset, 7.0);
-        let _ = cr.set_source(&g);
-        let _ = cr.fill();
-    }
-    if charging {
-        let (cx, cy, s) = (x + bw / 2.0, y + bh / 2.0, bh * 0.3);
-        cr.move_to(cx + s * 0.15, cy - s);
-        cr.line_to(cx - s * 0.55, cy + s * 0.12);
-        cr.line_to(cx - s * 0.02, cy + s * 0.12);
-        cr.line_to(cx - s * 0.15, cy + s);
-        cr.line_to(cx + s * 0.55, cy - s * 0.12);
-        cr.line_to(cx + s * 0.02, cy - s * 0.12);
-        cr.close_path();
-        sketch::set(cr, (1.0, 1.0, 1.0), 0.95);
-        let _ = cr.fill_preserve();
-        sketch::set(cr, p.bg, 0.5);
-        cr.set_line_width(1.0);
-        let _ = cr.stroke();
-    }
-}
-
 /// Lock, suspend and hibernate now; and the end of the session.
 fn session_group(page: &Page) {
     let g = page.group("Right now");

@@ -484,11 +484,6 @@ pub fn choose_logo(done: impl Fn(engine::logo::Image) + 'static) {
     });
 }
 
-/// Show `logo` in `image` as the current theme would draw it.
-pub fn preview_logo(image: &gtk::Image, logo: &engine::logo::Logo) {
-    image.set_paintable(nyx_theme::logo_texture_for(logo, image.pixel_size(), image.scale_factor()).as_ref());
-}
-
 const LOGO_NOTE: &str = "An SVG drawn in <tt>currentColor</tt> takes each theme's colour; a PNG is shown as it is.";
 
 /// Your own logo, used at once (where no System Manager keeps a system logo).
@@ -533,53 +528,6 @@ pub fn logo_group(page: &Page) {
     g.add(&widgets::row("Logo", &desc, Some(controls.upcast_ref())));
 }
 
-/// The system logo row of NyxOS's Boot & Sign-in page: a system setting, sent with
-/// the page's other changes through `stage` (`None` takes the change back).
-pub fn system_logo_row(
-    current: Option<&nyx_system_proto::Logo>,
-    stage: Rc<dyn Fn(Option<nyx_system_proto::Change>)>,
-) -> gtk::Box {
-    use nyx_system_proto::{Change, Logo, LogoFormat};
-    let preview = gtk::Image::new();
-    preview.set_pixel_size(40);
-    preview_logo(&preview, &engine::logo::current());
-    let controls = widgets::hbox(8);
-    controls.append(&preview);
-    let choose = gtk::Button::with_label("Choose…");
-    choose.set_valign(gtk::Align::Center);
-    {
-        let (preview, stage) = (preview.clone(), stage.clone());
-        choose.connect_clicked(move |_| {
-            let (preview, stage) = (preview.clone(), stage.clone());
-            choose_logo(move |image| {
-                let logo = match &image {
-                    engine::logo::Image::Svg(t) => Logo { format: LogoFormat::Svg, data: t.clone() },
-                    engine::logo::Image::Png(b) => Logo { format: LogoFormat::Png, data: engine::logo::base64(b) },
-                };
-                let change = Change::Logo { value: Some(logo) };
-                if let Err(e) = change.validate() {
-                    return window::toast(&format!("That can't be the logo: {e:#}"));
-                }
-                preview_logo(&preview, &engine::logo::Logo { image, source: engine::logo::Source::System, path: None });
-                stage(Some(change));
-            });
-        });
-    }
-    controls.append(&choose);
-    let reset = gtk::Button::with_label("Nyx mark");
-    reset.set_valign(gtk::Align::Center);
-    reset.set_tooltip_text(Some("Go back to the Nyx mark"));
-    {
-        let has = current.is_some();
-        reset.connect_clicked(move |_| {
-            preview_logo(&preview, &engine::logo::builtin());
-            stage(has.then_some(Change::Logo { value: None }));
-        });
-    }
-    controls.append(&reset);
-    widgets::row("System logo", &format!("On the boot and sign-in screens and in apps. {LOGO_NOTE}"), Some(controls.upcast_ref()))
-}
-
 /// Back to the defaults.
 pub fn reset_group(g: &Group) {
     let b = widgets::confirm_button("Reset", "Click again to reset", |b| {
@@ -592,14 +540,7 @@ pub fn reset_group(g: &Group) {
     b.add_css_class("destructive-action");
     g.add(&widgets::row(
         "Reset appearance",
-        match crate::platform::PLATFORM {
-            crate::platform::Platform::NyxOS => {
-                "This computer's default theme, every app following it, and no colour changes of your own. Installed themes stay."
-            }
-            crate::platform::Platform::Omarchy => {
-                "The default theme (Omarchy's, else Catppuccin Mocha), every app following it, and no colour changes of your own. Installed themes stay."
-            }
-        },
+        "The default theme (Omarchy's, else Catppuccin Mocha), every app following it, and no colour changes of your own. Installed themes stay.",
         Some(b.upcast_ref()),
     ));
     widgets::keywords("reset default appearance theme catppuccin restore");

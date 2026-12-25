@@ -71,8 +71,8 @@ struct Provider {
     id: &'static str,
     name: &'static str,
     desc: &'static str,
-    /// The catalog item that installs it (`nyx-system catalog install`).
-    item: &'static str,
+    /// What installs it, run in a terminal.
+    install: &'static str,
     /// Programs that show it's installed (any of them).
     tools: &'static [&'static str],
     sign_in: SignIn,
@@ -88,7 +88,7 @@ const PROVIDERS: &[Provider] = &[
         id: "nord",
         name: "NordVPN",
         desc: "NordLynx, the fastest server, every country and city",
-        item: "nordvpn",
+        install: "omarchy-install-service-nordvpn",
         tools: &["nordvpn"],
         sign_in: SignIn::Browser { start: &["nordvpn", "login"] },
         account: Some(nord_account),
@@ -99,7 +99,7 @@ const PROVIDERS: &[Provider] = &[
         id: "express",
         name: "ExpressVPN",
         desc: "Sign in with the activation code from your account",
-        item: "expressvpn",
+        install: "yay -S --needed expressvpn && sudo systemctl enable --now expressvpn-service.service",
         tools: &["expressvpnctl", "expressvpn"],
         sign_in: SignIn::Code {
             label: "Activation code",
@@ -114,7 +114,7 @@ const PROVIDERS: &[Provider] = &[
         id: "mullvad",
         name: "Mullvad",
         desc: "Sign in with your account number",
-        item: "mullvad-vpn",
+        install: "sudo pacman -S --needed mullvad-vpn && sudo systemctl enable --now mullvad-daemon.service",
         tools: &["mullvad"],
         sign_in: SignIn::Code { label: "Account number", help: "https://mullvad.net/account", run: mullvad_login },
         account: Some(mullvad_account),
@@ -125,7 +125,7 @@ const PROVIDERS: &[Provider] = &[
         id: "proton",
         name: "Proton VPN",
         desc: "Sign in in Proton's window",
-        item: "proton-vpn",
+        install: "sudo pacman -S --needed proton-vpn-gtk-app",
         tools: &["protonvpn-app", "protonvpn"],
         sign_in: SignIn::App("protonvpn-app"),
         account: None,
@@ -159,7 +159,7 @@ fn mullvad_account() -> Option<String> {
     field(&["mullvad", "account", "get"], &["Mullvad account"]).map(|n| format!("account {n}"))
 }
 
-/// ExpressVPN 4 (`expressvpnctl`) or 3 (`expressvpn`, as nixpkgs has it).
+/// ExpressVPN 4 (`expressvpnctl`) or 3 (`expressvpn`).
 fn express_v4() -> bool {
     cmd::present("expressvpnctl")
 }
@@ -322,7 +322,7 @@ pub fn build(page: &Page) {
         control.set_valign(gtk::Align::Center);
         g.add(&widgets::icon_row(
             "security-high-symbolic",
-            "Control Center tile",
+            "The one the VPN switch connects",
             &format!("Connects {}", gtk::glib::markup_escape_text(&name)),
             Some(&control),
         ));
@@ -333,7 +333,7 @@ pub fn build(page: &Page) {
     );
 }
 
-/// Accounts › VPN (NyxOS): provider accounts (signing in), imported WireGuard and
+/// Accounts › VPN: provider accounts (signing in), imported WireGuard and
 /// OpenVPN profiles, and adding either; connecting lives under Network › VPN.
 pub fn page(page: &Page) {
     if adding() {
@@ -354,10 +354,10 @@ pub fn page(page: &Page) {
     for (id, name) in &set_up {
         let tile = current.as_deref() == Some(id.as_str());
         let kind = if id.starts_with("nm:") { "Imported profile" } else { "Provider" };
-        card.append(&crate::kit::rich_row(name, kind, if tile { "Control Center" } else { "" }, None).0);
+        card.append(&crate::kit::rich_row(name, kind, if tile { "On the switch" } else { "" }, None).0);
     }
     pv.add(&card);
-    pv.foot("emblem-ok-symbolic", "The Control Center's VPN tile connects the one chosen under Network → VPN.");
+    pv.foot("emblem-ok-symbolic", "The VPN switch on Network connects the one chosen under Network → VPN.");
 
     let g = page.group("Providers");
     for p in PROVIDERS.iter().filter(|p| has_app(p)) {
@@ -390,14 +390,14 @@ pub fn page(page: &Page) {
     widgets::keywords("vpn import profile wireguard openvpn conf ovpn file");
 
     let g = page.group("");
-    let (r, _) = widgets::nav_row(None, "VPN settings", "Connect, Tailscale, the Control Center tile", "", || {
+    let (r, _) = widgets::nav_row(None, "VPN settings", "Connect, Tailscale, which one the switch connects", "", || {
         window::navigate("network-vpn")
     });
     widgets::keywords("vpn settings connect tunnel tailscale network");
     g.add(&r);
 }
 
-/// Network › VPN (NyxOS): each VPN service with signing in and connecting, and which one
+/// Network › VPN: each VPN service with signing in and connecting, and which one
 /// the Control Center's tile connects; adding accounts and profiles is Accounts › VPN.
 pub fn network_page(page: &Page) {
     let pv = page.split();
@@ -420,7 +420,7 @@ pub fn network_page(page: &Page) {
     card.append(&r);
     for (name, uuid) in &nm {
         let tile = chosen_nm.as_deref() == Some(&format!("nm:{uuid}"));
-        card.append(&crate::kit::rich_row(name, "Imported profile", if tile { "Control Center" } else { "" }, None).0);
+        card.append(&crate::kit::rich_row(name, "Imported profile", if tile { "On the switch" } else { "" }, None).0);
     }
     pv.add(&card);
     pv.foot("emblem-ok-symbolic", "Import profiles and add provider accounts under Accounts → VPN.");
@@ -458,15 +458,6 @@ fn installed() -> Vec<(String, String)> {
     services
 }
 
-/// The VPN services set up, as a page one level down (from Network).
-pub fn subpage() {
-    widgets::subpage("VPN services", 560, |p| {
-        services(p, || {
-            widgets::subpage("Add a VPN", 560, providers);
-        })
-    });
-}
-
 /// How many VPN services are set up.
 pub fn count() -> usize {
     PROVIDERS.iter().filter(|p| has_app(p)).count() + nm_vpns().len()
@@ -479,16 +470,14 @@ pub fn nm_connections() -> (Vec<(String, String)>, Option<String>) {
 }
 
 /// Each VPN set up, with signing in and out or removing it (Network › VPN services).
-
-/// Each VPN set up, with signing in and out or removing it (Network › VPN services).
 fn services(page: &Page, on_add: impl Fn() + 'static) {
     let g = page.group("VPN");
-    g.note("The Control Center's VPN tile shows the one chosen here.");
+    g.note("The VPN switch on Network connects the one chosen here.");
     let services = installed();
     if services.len() > 1 {
         let current = chosen().filter(|c| services.iter().any(|(id, _)| id == c)).unwrap_or_else(|| services[0].0.clone());
         let (r, _) =
-            widgets::choice_row("Show in the Control Center", "The VPN its tile connects.", services.clone(), &current, |id| {
+            widgets::choice_row("The one the switch connects", "On Network, and in the Control Center if it's installed.", services.clone(), &current, |id| {
                 set_chosen(&id)
             });
         g.add(&r);
@@ -542,7 +531,7 @@ pub fn add_page(page: &Page) {
 /// file for anything else.
 fn providers(page: &Page) {
     let g = page.group("VPN apps");
-    g.note("Installs the provider's own app, then signs you in. The Control Center's VPN tile connects it.");
+    g.note("Installs the provider's own app, then signs you in. The VPN switch on Network connects it.");
     for p in PROVIDERS {
         g.add(&provider_row(*p));
     }
@@ -639,7 +628,7 @@ fn provider_row(p: Provider) -> gtk::Box {
                 });
                 controls.append(&b);
             }
-            (format!("Signed in · {name} · connect from the Control Center"), controls.upcast())
+            (format!("Signed in · {name} · connect it on Network"), controls.upcast())
         }
     };
     widgets::icon_row("security-high-symbolic", p.name, &gtk::glib::markup_escape_text(&desc), Some(&control))
@@ -661,28 +650,33 @@ fn has_app(p: &Provider) -> bool {
     p.tools.iter().any(|t| cmd::present(t))
 }
 
-/// Install the provider's app from the catalog (the System Manager asks for the
-/// password), then go straight on to signing in.
+/// Install the provider's app in a terminal, then go straight on to signing in once it's
+/// there. Closing the terminal early just leaves it not installed.
 fn install(p: Provider) {
-    set_busy(p.id, Some("Installing… (asks for your password; takes a minute or two)"));
-    cmd::run_async(&["nyx-system", "catalog", "install", p.item, "--yes"], move |r| {
-        set_busy(p.id, None);
-        match r {
-            Ok(_) if has_app(&p) && p.group.is_some_and(|g| !in_session_group(g)) => {
-                failed(
-                    &format!("{} is installed", p.name),
-                    &format!("Log out and back in once, then come back here and choose Sign in. Your account just joined the {} group, and this session started before that.", p.group.unwrap_or_default()),
-                );
-                refresh();
+    set_busy(p.id, Some("Installing in the terminal…"));
+    crate::platform::in_terminal(p.install);
+    let started = std::time::Instant::now();
+    gtk::glib::timeout_add_seconds_local(2, move || {
+        if !has_app(&p) {
+            if started.elapsed().as_secs() < 900 {
+                return gtk::glib::ControlFlow::Continue;
             }
-            Ok(_) if has_app(&p) => {
-                window::toast(&format!("{} installed. Now sign in.", p.name));
-                recheck(p.id);
-                sign_in(p);
-            }
-            Ok(_) => window::toast(&format!("{} installed; open Settings again if it doesn't show", p.name)),
-            Err(e) => failed(&format!("{} couldn't be installed", p.name), &format!("{e:#}")),
+            set_busy(p.id, None);
+            return gtk::glib::ControlFlow::Break;
         }
+        set_busy(p.id, None);
+        if p.group.is_some_and(|g| !in_session_group(g)) {
+            failed(
+                &format!("{} is installed", p.name),
+                &format!("Log out and back in once, then come back here and choose Sign in. Your account just joined the {} group, and this session started before that.", p.group.unwrap_or_default()),
+            );
+            refresh();
+        } else {
+            window::toast(&format!("{} installed. Now sign in.", p.name));
+            recheck(p.id);
+            sign_in(p);
+        }
+        gtk::glib::ControlFlow::Break
     });
 }
 
@@ -712,7 +706,7 @@ fn sign_in(p: Provider) {
                     }
                     match run(&code) {
                         Ok(()) => {
-                            window::toast(&format!("Signed in to {name}. Connect from the Control Center's VPN tile."));
+                            window::toast(&format!("Signed in to {name}. Connect it on Network."));
                             recheck(p.id);
                             refresh();
                             None
@@ -755,7 +749,7 @@ fn wait_for_account(p: Provider, tries: u32) {
             Some(name) => {
                 ACCOUNTS.with(|a| a.borrow_mut().insert(p.id, Some(name)));
                 set_busy(p.id, None);
-                window::toast(&format!("Signed in to {}. Connect from the Control Center's VPN tile.", p.name));
+                window::toast(&format!("Signed in to {}. Connect it on Network.", p.name));
             }
             None if tries > 1 => wait_for_account(p, tries - 1),
             None => {
@@ -804,7 +798,7 @@ fn import_file() {
                 if let Some(uuid) = out.split(['(', ')']).nth(1) {
                     cmd::spawn(&["nmcli", "connection", "modify", "uuid", uuid, "connection.autoconnect", "no"]);
                 }
-                window::toast("Imported. Connect it from the Control Center's VPN tile");
+                window::toast("Imported. Connect it on Network");
                 refresh();
                 if adding() {
                     show_add(false);

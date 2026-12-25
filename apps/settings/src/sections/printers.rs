@@ -185,11 +185,9 @@ fn preview_head(title: &str, line: &str, end: Option<&gtk::Widget>) -> gtk::Box 
 }
 
 pub fn build(page: &Page) {
-    // On NyxOS the switch below turns printing on through the System Manager, which
-    // brings CUPS and lpstat with it.
-    if !cmd::present("lpstat") && crate::platform::PLATFORM == crate::platform::Platform::Omarchy {
-        page.banner("Printing isn't installed. Install cups to use printers: sudo pacman -S cups", true);
-        return;
+    if !cmd::present("lpstat") {
+        // Turning the service on below installs it first.
+        page.banner("Printing isn't installed. Turn on the printing service below to install it.", false);
     }
     let (can_edit, notice) = crate::platform::system_notice("printers", "adding and removing printers");
     if let Some(n) = notice {

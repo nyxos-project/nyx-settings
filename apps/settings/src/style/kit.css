@@ -27,6 +27,11 @@ window.settings-window .group-note {
   color: @theme_text_tertiary;
 }
 
+/* The first thing in a dialog: nothing above it to sit close to. */
+window.settings-window .subpage-body .group-note:first-child {
+  margin-top: 0;
+}
+
 window.settings-window .settings-card {
   padding: 0;
 }

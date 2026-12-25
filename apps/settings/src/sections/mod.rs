@@ -92,6 +92,9 @@ pub struct Section {
 
 impl Section {
     pub fn run(&self, page: &Page) {
+        if let Some(app) = self.missing_app() {
+            return nyx::offer(page, app, self.title);
+        }
         match &self.build {
             Build::Native(f) => f(page),
             Build::Extension(r) => ext::render::build(page, self.id, r.clone()),
@@ -103,7 +106,17 @@ impl Section {
         if !(self.visible)() {
             return crate::capability::Visibility::Hidden;
         }
+        // A Nyx app that isn't installed keeps its page, which offers it.
+        if self.missing_app().is_some() {
+            return crate::capability::Visibility::Shown;
+        }
         crate::capability::visibility(self.needs)
+    }
+
+    /// The Nyx app this page is for, when it isn't installed.
+    pub fn missing_app(&self) -> Option<&'static str> {
+        let app = self.needs.iter().find_map(|n| n.strip_prefix("program:").filter(|p| p.starts_with("nyx-")))?;
+        (!crate::capability::program(app)).then_some(app)
     }
 
     pub fn shown(&self) -> bool {
@@ -142,8 +155,8 @@ fn extension_group(category: &str) -> &'static str {
 fn extension_sections(fresh: bool) -> Vec<Section> {
     ext::all_pages(fresh)
         .into_iter()
-        // NyxOS has AI › Agents built in, over the same config.toml as Nyx Agents' page.
-        .filter(|r| !(nyxos_only() && r.section_id() == "agents.agents"))
+        // AI › Agents is built in, over the same config.toml as Nyx Agents' page.
+        .filter(|r| r.section_id() != "agents.agents")
         .map(|r| Section {
             id: intern(&r.section_id()),
             title: intern(&r.page.title),
@@ -169,11 +182,6 @@ fn ai_config() -> Vec<PathBuf> {
 
 fn assistant_config() -> Vec<PathBuf> {
     vec![paths::config_home().join("nyx-assistant/config.toml")]
-}
-
-/// Pages only NyxOS's sidebar has (Accounts' You and VPN tabs).
-fn nyxos_only() -> bool {
-    crate::platform::PLATFORM == crate::platform::Platform::NyxOS
 }
 
 fn always() -> bool {
@@ -324,7 +332,7 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             description: "When the screensaver starts, the screen locks and the computer sleeps.",
             keywords: "idle screensaver lock sleep suspend timeout stay awake idle inhibit",
             files: || vec![paths::shell_json()],
-            build: Build::Native(idle::build),
+            build: Build::Native(crate::platform::lock::build),
             visible: always,
             needs: &[],
         },
@@ -400,7 +408,7 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             keywords: "nyx bar top panel height size compact cozy spacious status pill calendar clock date time 12-hour 24-hour military seconds workspaces arrange",
             files: || vec![gtk::glib::user_config_dir().join("nyx/bar.toml")],
             build: Build::Native(nyxbar::build),
-            visible: crate::platform::has_nyx_bar,
+            visible: always,
             needs: &["program:nyx-bar"],
         },
         Section {
@@ -582,8 +590,8 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             description: "You, online accounts, VPN accounts, and people on this computer.",
             keywords: "you profile me name picture password sign in account",
             files: Vec::new,
-            build: Build::Native(crate::platform::nyxos::accounts::you_page),
-            visible: nyxos_only,
+            build: Build::Native(crate::platform::accounts::you_page),
+            visible: always,
             needs: &[],
         },
         Section {
@@ -594,7 +602,7 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             description: "Users, groups, administrator access, SSH keys and sign-in security.",
             keywords: "accounts users groups accounts sudo admin administrator password login ssh keys fido2 fingerprint docker wheel security encryption",
             files: accounts::files,
-            build: Build::Native(accounts::build),
+            build: Build::Native(crate::platform::users::build),
             visible: always,
             needs: &[],
         },
@@ -631,7 +639,7 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             keywords: "vpn connect tunnel kill switch tor wireguard openvpn nordvpn mullvad proton control center tile",
             files: Vec::new,
             build: Build::Native(vpn_accounts::network_page),
-            visible: nyxos_only,
+            visible: always,
             needs: &[],
         },
         Section {
@@ -643,7 +651,7 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             keywords: "vpn account provider nordvpn expressvpn proton pia mullvad surfshark windscribe wireguard openvpn import profile conf ovpn control center tile",
             files: Vec::new,
             build: Build::Native(vpn_accounts::page),
-            visible: nyxos_only,
+            visible: always,
             needs: &[],
         },
         // ----- Assistant & AI -----
@@ -740,7 +748,7 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             keywords: "agents coding claude codex cursor grok antigravity notifications quota usage session manager ai hub",
             files: agents_config,
             build: Build::Native(agents::build),
-            visible: nyxos_only,
+            visible: always,
             needs: &[],
         },
         Section {
@@ -776,7 +784,7 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             description: "Time zone, clock, language and the computer's name.",
             keywords: "region date date time timezone clock ntp language locale hostname name region",
             files: Vec::new,
-            build: Build::Native(region::build),
+            build: Build::Native(crate::platform::region::region),
             visible: always,
             needs: &[],
         },
@@ -786,9 +794,9 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             icon: "system-reboot-symbolic",
             group: "System",
             description: "Boot and login screens, hibernation, snapshots and the boot menu.",
-            keywords: "boot login plymouth sddm hibernation hibernate swap snapshot restore limine direct boot efi",
+            keywords: "boot login sign-in splash greetd greeter hibernation hibernate swap snapshot restore limine direct boot efi",
             files: Vec::new,
-            build: Build::Native(boot::build),
+            build: Build::Native(crate::platform::pages::boot),
             visible: always,
             needs: &[],
         },
@@ -812,7 +820,7 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             description: "Web apps, terminal apps, packages, installers and the update channel.",
             keywords: "software apps packages install uninstall webapp tui pacman yay aur channel updates preinstalls firmware keyring orphans",
             files: Vec::new,
-            build: Build::Native(software::build),
+            build: Build::Native(crate::platform::pages::software),
             visible: always,
             needs: &[],
         },
@@ -822,10 +830,10 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             icon: "software-update-available-symbolic",
             group: "System",
             description: "The system, your apps and tools, and firmware: what's new, updating it, the update settings, the history and going back.",
-            keywords: "updates update upgrade automatic auto firmware fwupd history rollback generations channel coding agents tools",
+            keywords: "updates update upgrade automatic auto firmware fwupd history rollback snapshots restore channel coding agents tools",
             files: Vec::new,
-            build: Build::Native(crate::platform::updates),
-            visible: crate::platform::has_updates,
+            build: Build::Native(crate::platform::updates::page),
+            visible: always,
             needs: &[],
         },
         Section {
@@ -836,7 +844,7 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
             description: "Background services: see what runs, start, stop and choose what starts at boot.",
             keywords: "services daemons systemd units start stop restart enable disable failed background",
             files: Vec::new,
-            build: Build::Native(services::build),
+            build: Build::Native(crate::platform::pages::services),
             visible: always,
             needs: &[],
         },
@@ -881,7 +889,7 @@ pub fn all_with(fresh: bool) -> Vec<Section> {
         let at = list.iter().rposition(|s| s.group == section.group).map(|i| i + 1).unwrap_or(list.len());
         list.insert(at, section);
     }
-    crate::platform::layout(&mut list);
+    crate::platform::layout::apply(&mut list);
     list
 }
 

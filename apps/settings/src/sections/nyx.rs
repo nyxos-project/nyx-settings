@@ -65,6 +65,34 @@ fn app_icon(name: &str) -> gtk::Widget {
     }
 }
 
+/// The repository whose installer brings `program`.
+fn repository(program: &str) -> &str {
+    match program {
+        "nyx-authctl" => "nyx-biometrics",
+        p => p,
+    }
+}
+
+/// The page of an app that isn't installed: what it is, and installing it.
+pub fn offer(page: &Page, program: &'static str, title: &str) {
+    let g = page.group("");
+    let add = gtk::Button::with_label("Install");
+    add.add_css_class("suggested-action");
+    add.set_tooltip_text(Some("Builds it from source in a terminal, which takes a few minutes the first time"));
+    add.connect_clicked(move |_| {
+        let url = format!("https://raw.githubusercontent.com/nyxos-project/{}/main/install.sh", repository(program));
+        crate::platform::in_terminal(&format!("curl -fsSL {url} | bash"));
+    });
+    let r = widgets::icon_row(
+        "folder-download-symbolic",
+        &format!("{title} isn't installed"),
+        &format!("Its settings appear here once {} is.", repository(program)),
+        Some(add.upcast_ref()),
+    );
+    widgets::keywords("install add download nyx");
+    g.add(&r);
+}
+
 fn apps_page(page: &Page) {
     let (here, more): (Vec<_>, Vec<_>) = APPS.iter().partition(|a| installed(a.2));
     let g = page.group("Installed");

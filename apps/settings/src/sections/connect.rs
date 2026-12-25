@@ -74,22 +74,7 @@ fn unavailable(page: &Page) {
         g.add(&widgets::row("Looking for Flux…", "", None));
         return;
     };
-    if capability::state("daemon:flux") == nyx_capability::State::Inactive
-        && platform::connect_on_trusted_networks()
-        && !paired_before()
-    {
-        let (r, _) = widgets::button_row(
-            "Pair a phone",
-            "Nyx Connect starts once a phone is paired. Start pairing, open Flux on the phone, and compare the key on both screens.",
-            "Start pairing",
-            |b| {
-                b.set_sensitive(false);
-                start_pairing();
-            },
-        );
-        g.add(&r);
-        trust_row(&g);
-    } else if capability::state("daemon:flux") == nyx_capability::State::Inactive {
+    if capability::state("daemon:flux") == nyx_capability::State::Inactive {
         let (r, _) = widgets::button_row(
             "Flux isn't running",
             "Flux connects this computer to your phone. Start it to pair and use your devices.",
@@ -109,32 +94,13 @@ fn unavailable(page: &Page) {
     }
 }
 
-/// Whether a phone was ever paired here (fluxd's list of paired devices exists).
-fn paired_before() -> bool {
-    gtk::glib::user_data_dir().join("flux/devices.json").exists()
-}
-
-/// fluxd waits for a pairing on NyxOS: say one is starting, then start it.
-fn start_pairing() {
-    let flag = gtk::glib::user_runtime_dir().join("nyx-connect/pairing");
-    if let Err(e) = flag.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&flag, "")) {
-        window::toast(&format!("Couldn't start pairing: {e}"));
-        return;
-    }
-    cmd::run_async(&["systemctl", "--user", "start", "fluxd.service"], |r| {
-        if let Err(e) = r {
-            window::toast(&format!("Couldn't start Flux: {e}"));
-        }
-    });
-}
-
-/// The network phones would reach this computer on: the connected Wi-Fi or wired
-/// connection, and whether it's trusted (NetworkManager's home, work or trusted zone).
+/// The network phones would reach this computer on.
 struct Network {
-    uuid: String,
-    device: String,
     name: String,
-    trusted: bool,
+    /// Its addresses, as `192.168.1.0/24`.
+    subnet: String,
+    port: String,
+    allowed: bool,
 }
 
 fn network() -> Option<Network> {
@@ -144,40 +110,59 @@ fn network() -> Option<Network> {
         f.len() == 4 && matches!(f[1], "wifi" | "ethernet") && f[2] == "connected"
     })?;
     let f: Vec<&str> = line.splitn(4, ':').collect();
-    let device = f[0].to_string();
-    let uuid = cmd::output(&["nmcli", "-g", "GENERAL.CON-UUID", "device", "show", &device])?.trim().to_string();
-    let zone = cmd::output(&["nmcli", "-g", "connection.zone", "connection", "show", &uuid]).unwrap_or_default();
-    Some(Network { uuid, device, name: f[3].replace("\\:", ":"), trusted: matches!(zone.trim(), "home" | "work" | "trusted") })
+    let routes = cmd::output(&["ip", "-4", "route", "show", "dev", f[0], "scope", "link"])?;
+    let subnet = routes.split_whitespace().find(|w| w.contains('/') && !w.starts_with("169.254."))?.to_string();
+    let port = flux_port(&cmd::output(&["ss", "-Hltnp"]).unwrap_or_default()).unwrap_or_else(|| "12100".into());
+    let rules = std::fs::read_to_string("/etc/ufw/user.rules").unwrap_or_default();
+    let allowed = allows(&rules, &port, &subnet);
+    Some(Network { name: f[3].replace("\\:", ":"), subnet, port, allowed })
 }
 
-/// On NyxOS, phones reach Nyx Connect only on trusted networks: this one, trusted or not.
-fn trust_row(g: &widgets::Group) {
-    if !platform::connect_on_trusted_networks() {
+/// The port fluxd listens on, from `ss -Hltnp`.
+fn flux_port(sockets: &str) -> Option<String> {
+    let line = sockets.lines().find(|l| l.contains("\"fluxd\""))?;
+    let (_, port) = line.split_whitespace().nth(3)?.rsplit_once(':')?;
+    port.parse::<u16>().ok().map(|p| p.to_string())
+}
+
+/// Whether the firewall's rules let `subnet` reach `port`.
+fn allows(rules: &str, port: &str, subnet: &str) -> bool {
+    rules.lines().filter_map(|l| l.strip_prefix("### tuple ### ")).any(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        f.len() >= 7
+            && f[0] == "allow"
+            && matches!(f[1], "any" | "tcp")
+            && f[2] == port
+            && (f[5] == subnet || f[5] == "0.0.0.0/0")
+            && f[6] == "in"
+    })
+}
+
+/// The firewall keeps phones out until a network is trusted: this one, trusted or not.
+fn trust_group(page: &Page) {
+    if !cmd::output(&["systemctl", "is-active", "ufw.service"]).is_some_and(|s| s == "active") {
         return;
     }
+    let g = page.group("");
     let Some(net) = network() else {
         g.note("Connect to your home or work network to pair a phone.");
         return;
     };
-    let (r, _) = widgets::switch_row(
+    let (r, sw) = widgets::switch_row(
         &format!("Trust {}", esc(&net.name)),
-        "Phones reach this computer only on networks you trust: home or work, not a café.",
-        net.trusted,
+        "Lets phones on this network reach this computer through the firewall. For home or work, not a café.",
+        net.allowed,
         move |on| {
-            let device = net.device.clone();
-            let zone = if on { "home" } else { "" };
-            cmd::run_async(&["nmcli", "connection", "modify", &net.uuid, "connection.zone", zone], move |r| match r {
-                // Reapplying it lets the firewall open or close the port now.
-                Ok(_) => cmd::run_async(&["nmcli", "device", "reapply", &device], |r| {
-                    if let Err(e) = r {
-                        window::toast(&format!("Couldn't apply it to the network: {e}"));
-                    }
-                }),
-                Err(e) => window::toast(&format!("Couldn't change the network: {e}")),
-            });
+            crate::sections::accounts::run_admin(
+                &["firewall-from", &net.subnet, &net.port, if on { "1" } else { "0" }],
+                None,
+                if on { "Phones on this network can reach this computer" } else { "Phones on this network are kept out" },
+                "devices",
+            );
         },
     );
-    widgets::keywords("trusted network zone home work");
+    sw.set_sensitive(platform::system_ready());
+    widgets::keywords("trusted network firewall zone home work phone reach port");
     r.prepend(&widgets::tile("security-high-symbolic"));
     r.add_css_class("with-tile");
     g.add(&r);
@@ -244,14 +229,6 @@ fn general(page: &Page, s: &Snapshot) {
     l.set_tooltip_text(Some(&s.settings.download_dir));
     widgets::keywords("files from devices are saved in downloads folder");
     g.add(&tiled(r, "folder-download-symbolic"));
-}
-
-fn trust_group(page: &Page) {
-    if !platform::connect_on_trusted_networks() {
-        return;
-    }
-    let g = page.group("");
-    trust_row(&g);
 }
 
 // ----- The devices -----
@@ -765,4 +742,25 @@ fn diagnostics(page: &Page, s: &Snapshot) {
     value.set_ellipsize(gtk::pango::EllipsizeMode::None);
     widgets::keywords("flux version port status debug clipboard sync socket");
     g.add(&r);
+}
+
+#[cfg(test)]
+mod firewall_tests {
+    use super::*;
+
+    #[test]
+    fn a_rule_for_the_network_or_for_everyone_lets_phones_in() {
+        let rules = "*filter\n### tuple ### allow any 12100 0.0.0.0/0 any 192.168.1.0/24 in\n### tuple ### allow udp 53317 0.0.0.0/0 any 0.0.0.0/0 in\n";
+        assert!(allows(rules, "12100", "192.168.1.0/24"));
+        assert!(!allows(rules, "12100", "10.0.0.0/24"));
+        assert!(!allows(rules, "53317", "192.168.1.0/24"));
+        assert!(!allows("### tuple ### deny any 12100 0.0.0.0/0 any 0.0.0.0/0 in", "12100", "10.0.0.0/24"));
+    }
+
+    #[test]
+    fn flux_is_found_by_its_socket() {
+        let ss = "LISTEN 0 4096 127.0.0.1:631 0.0.0.0:*\nLISTEN 0 4096 *:12100 *:* users:((\"fluxd\",pid=2622,fd=9))\n";
+        assert_eq!(flux_port(ss).as_deref(), Some("12100"));
+        assert_eq!(flux_port(""), None);
+    }
 }

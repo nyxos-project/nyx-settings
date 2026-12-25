@@ -1,6 +1,6 @@
 //! Tiling & Workspaces › Window controls (adaptive window controls): Nyx apps' single
-//! Close button and the window controls it opens, everywhere; on NyxOS, with its
-//! decorations (nyx-decor) loaded, the headerbar, the control on floating terminals,
+//! Close button and the window controls it opens, everywhere; with the nyx-decor
+//! Hyprland plugin loaded, the headerbar, the control on floating terminals,
 //! and how each app's controls show and whether it opens floating.
 
 use crate::backend::window_controls as wc;
@@ -52,11 +52,11 @@ fn set_delay_later(ms: u64) {
 
 pub fn build(page: &Page) {
     let s = wc::settings();
-    let nyxos = wc::decorations();
-    let g = page.group(if nyxos { "Window controls" } else { "Nyx apps' window controls" });
+    let decor = wc::decorations();
+    let g = page.group(if decor { "Window controls" } else { "Nyx apps' window controls" });
     let (r, _) = widgets::switch_row(
         "Adaptive window controls",
-        if nyxos {
+        if decor {
             "Nyx apps show one Close button that opens the other window controls; apps without controls get a Nyx headerbar, and floating terminals a small control."
         } else {
             "Nyx apps show one Close button at the end of their header; resting the pointer on it, a right-click or the Menu key opens the other window controls. Off, they show none."
@@ -76,7 +76,12 @@ pub fn build(page: &Page) {
     );
     g.add(&r);
 
-    if !nyxos {
+    if !decor {
+        g.add(&widgets::row(
+            "Headerbars on other apps",
+            "With the <tt>nyx-decor</tt> Hyprland plugin loaded, this page also sets their height, what a double-click does, the control on floating terminals, and rules per app.",
+            None,
+        ));
         widgets::keywords("window controls close button hover delay popover maximize minimize float tile");
         return;
     }

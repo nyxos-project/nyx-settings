@@ -1,21 +1,12 @@
-//! The boot screen, login screen, hibernation and snapshots. Omarchy's own
-//! scripts do the work (they ask for sudo themselves), so they run in a terminal.
-//!
-//! The picture is the start-up in order: the boot menu, the start-up screen, the login
-//! screen and the desktop, each as it will look, changed by the settings beside it.
+//! Boot & Sign-in's rows besides the looks (`platform::pages::boot`): signing in by
+//! itself, hibernation, the boot menu, repairs, and the start-up drawn step by step.
 
-use crate::sections::accounts::{head, pill, roomy, terminal};
-use crate::widgets::{self, Page};
+use crate::sections::accounts::{pill, run_admin, terminal};
+use crate::widgets;
 use crate::{cmd, sketch, window};
-use gtk::gdk::prelude::GdkCairoContextExt;
 use gtk::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
-
-/// Names a script printed, one per line.
-fn lines(program: &str) -> Vec<String> {
-    cmd::output(&[program]).unwrap_or_default().lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
-}
 
 /// Re-read what's set once a terminal is likely done, even if it was cancelled.
 fn in_terminal(command: &str) {
@@ -38,61 +29,45 @@ fn boot_menu_shown() -> Option<bool> {
     }
 }
 
-/// The person the login screen signs in by itself, from SDDM's settings.
-fn autologin_user() -> Option<String> {
-    let mut files: Vec<_> = std::fs::read_dir("/etc/sddm.conf.d").into_iter().flatten().flatten().map(|e| e.path()).collect();
-    files.sort();
-    files.insert(0, "/etc/sddm.conf".into());
-    let mut user = None;
-    for f in files {
-        let text = std::fs::read_to_string(f).unwrap_or_default();
-        let mut in_section = false;
-        for line in text.lines().map(str::trim) {
-            if line.starts_with('[') {
-                in_section = line == "[Autologin]";
-            } else if in_section && let Some(v) = line.strip_prefix("User=") {
-                user = Some(v.trim().to_string()).filter(|v| !v.is_empty());
-            }
-        }
+/// Who greetd's login screen is for, and whether they're signed in by themselves when the
+/// computer starts.
+fn login_user() -> (Option<String>, bool) {
+    parse_greetd(&std::fs::read_to_string("/etc/greetd/config.toml").unwrap_or_default())
+}
+
+fn parse_greetd(text: &str) -> (Option<String>, bool) {
+    let Ok(v) = text.parse::<toml::Table>() else { return (None, false) };
+    let get = |section: &str, key: &str| v.get(section)?.get(key)?.as_str().map(str::to_string);
+    if let Some(user) = get("initial_session", "user") {
+        return (Some(user), true);
     }
-    user
+    // `…/greeter NAME`
+    let shown = get("default_session", "command")
+        .and_then(|c| c.split_once("/greeter ").map(|(_, u)| u.trim().to_string()))
+        .filter(|u| !u.is_empty());
+    (shown, false)
+}
+
+/// How long Limine's menu waits, as Settings last set it, or as Omarchy sets it.
+fn menu_wait() -> Option<u32> {
+    let own = std::fs::read_to_string("/etc/nyx-settings/boot-menu").ok().and_then(|t| t.trim().parse().ok());
+    own.or_else(|| {
+        let text = std::fs::read_to_string("/usr/share/omarchy/default/limine/limine.conf").ok()?;
+        text.lines().find_map(|l| l.strip_prefix("timeout:"))?.trim().parse().ok()
+    })
 }
 
 /// Whether the disk is encrypted, so the start-up screen asks for its password.
-fn encrypted() -> bool {
+pub(crate) fn encrypted() -> bool {
     cmd::output(&["lsblk", "-rno", "TYPE"]).is_some_and(|t| t.lines().any(|l| l.trim() == "crypt"))
 }
 
 /// A theme's folder (`omarchy-theme-dir`).
-fn theme_dir(theme: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn theme_dir(theme: &str) -> Option<std::path::PathBuf> {
     cmd::output(&["omarchy-theme-dir", theme]).map(std::path::PathBuf::from).filter(|p| p.is_dir())
 }
 
-/// A theme's background, text and accent colours, from its `colors.toml`.
-fn theme_colours(theme: &str) -> Option<(sketch::Rgb, sketch::Rgb, sketch::Rgb)> {
-    let text = std::fs::read_to_string(theme_dir(theme)?.join("colors.toml")).ok()?;
-    let get = |key: &str| {
-        text.lines().find_map(|l| {
-            let (k, v) = l.split_once('=')?;
-            (k.trim() == key).then(|| crate::fangraph::rgb(v.trim().trim_matches('"')))
-        })
-    };
-    let bg = get("background")?;
-    let fg = get("foreground")?;
-    Some((bg, fg, get("accent").unwrap_or(fg)))
-}
-
-/// The picture of a theme's start-up screen that Omarchy ships with it.
-fn unlock_preview(theme: &str) -> Option<std::path::PathBuf> {
-    let p = if theme == "default" {
-        std::path::PathBuf::from("/usr/share/plymouth/themes/omarchy/preview-unlock.png")
-    } else {
-        theme_dir(theme)?.join("preview-unlock.png")
-    };
-    p.is_file().then_some(p)
-}
-
-fn nice(theme: &str) -> String {
+pub(crate) fn nice(theme: &str) -> String {
     if theme == "default" {
         return "Omarchy".into();
     }
@@ -106,93 +81,65 @@ fn nice(theme: &str) -> String {
         .join(" ")
 }
 
-pub fn build(page: &Page) {
-    let styled = cmd::present("omarchy-plymouth-set-by-theme");
-    let theme =
-        if styled { cmd::output(&["omarchy-plymouth-current"]).unwrap_or_else(|| "default".into()) } else { String::new() };
-    let menu = boot_menu_shown();
-    let auto = autologin_user();
-    let hib_setup = cmd::present("omarchy-hibernation-setup");
-    let hibernates = cmd::present("omarchy-hibernation-available") && cmd::run(&["omarchy-hibernation-available"]).is_ok();
+type Colours = (sketch::Rgb, sketch::Rgb, sketch::Rgb);
 
-    preview(page, &theme, menu, auto.as_deref(), hibernates);
-    start_up(page, menu);
-    if styled {
-        look(page, &theme);
-    }
-    signing_in(page, auto.as_deref(), hib_setup, hibernates);
-    repairs(page);
+/// The whole start-up in order, on a page of its own.
+pub(crate) fn steps_row(g: &widgets::Group, boot: Colours, login: Colours) {
+    let (r, _) = widgets::nav_row(None, "From power-on to your desktop", "Each step as it will look", "", move || {
+        widgets::subpage("From power-on to your desktop", 640, move |p| {
+            let content = widgets::vbox(14);
+            p.body.append(&content);
+            steps(&content, boot, login);
+        });
+    });
+    widgets::keywords("boot steps start-up order preview power on");
+    g.add(&r);
 }
 
 /// The steps from power-on to the desktop, each drawn as it will look.
-fn preview(page: &Page, theme: &str, menu: Option<bool>, auto: Option<&str>, hibernates: bool) {
-    let pv = page.split();
-    let content = roomy(&pv);
-    content.append(&head("From power-on to your desktop", "Each step as it will look.", &[]));
+fn steps(content: &gtk::Box, boot: Colours, login: Colours) {
+    let (user, auto) = login_user();
+    let hibernates = crate::platform::hibernation_available();
     let steps = widgets::vbox(10);
     steps.add_css_class("bts-steps");
     let nums: Rc<RefCell<Vec<gtk::Widget>>> = Rc::default();
-    let colours = theme_colours(if theme == "default" || theme.is_empty() { "" } else { theme });
 
     // 1. The boot menu.
-    let (desc, tag, skipped) = match menu {
-        Some(true) => ("Pick a snapshot here to go back to how the system was, or start another system.", Some("Shown"), false),
-        Some(false) => ("Skipped: the computer starts Omarchy straight away.", Some("Skipped"), true),
-        None => ("Where you can pick a snapshot to go back to, or another system.", None, false),
+    let direct = boot_menu_shown() == Some(false) || menu_wait() == Some(0);
+    let (desc, tag) = if direct {
+        ("Skipped: the computer starts Omarchy straight away.", "Skipped")
+    } else {
+        ("Pick a snapshot here to go back to how the system was, or start another system.", "Shown")
     };
-    let menu_art = widgets::drawing(96, move |cr, p, section, w, h| draw_menu(cr, p, section, w, h, colours));
-    steps.append(&step(&nums, "1", Some(menu_art.upcast()), "Boot menu", desc, tag, skipped));
+    let menu_art = widgets::drawing(96, move |cr, p, section, w, h| draw_menu(cr, p, section, w, h, None));
+    steps.append(&step(&nums, "1", Some(menu_art.upcast()), "Boot menu", desc, Some(tag), direct));
 
     // 2. The start-up screen.
-    if !theme.is_empty() {
-        let art = unlock_preview(theme)
-            .and_then(|path| gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(path, 340, 192, true).ok())
-            .map(|picture| {
-                let area = gtk::DrawingArea::new();
-                area.set_draw_func(move |_, cr, w, h| {
-                    let (pw, ph) = (picture.width() as f64, picture.height() as f64);
-                    let scale = (w as f64 / pw).max(h as f64 / ph);
-                    cr.translate((w as f64 - pw * scale) / 2.0, (h as f64 - ph * scale) / 2.0);
-                    cr.scale(scale, scale);
-                    cr.set_source_pixbuf(&picture, 0.0, 0.0);
-                    let _ = cr.paint();
-                });
-                area.upcast::<gtk::Widget>()
-            });
-        let desc = if encrypted() {
-            format!("{}'s colours and logo, while it asks for the disk password.", nice(theme))
-        } else {
-            format!("{}'s colours and logo while the computer starts.", nice(theme))
-        };
-        steps.append(&step(&nums, "2", art, "Start-up screen", &desc, Some(&nice(theme)), false));
-    }
+    let locked = encrypted();
+    let art = widgets::drawing(96, move |cr, _, _, w, h| draw_splash(cr, w, h, boot, locked));
+    let desc = if locked {
+        "Omarchy's wordmark, while it asks for the disk password."
+    } else {
+        "Omarchy's wordmark while the computer starts."
+    };
+    steps.append(&step(&nums, "2", Some(art.upcast()), "Start-up screen", desc, Some("Shown"), false));
 
     // 3. The login screen.
-    let face = super::sign_in::login_face();
     let me = crate::backend::accounts::people()
         .into_iter()
-        .find(|u| Some(u.name.as_str()) == auto)
+        .find(|u| Some(&u.name) == user.as_ref())
         .map(|u| if u.full_name.is_empty() { u.name } else { u.full_name });
-    let desc = match (auto, face) {
-        (Some(user), _) => format!(
-            "Skipped: {} signs in automatically. It still shows after you log out.",
-            me.clone().unwrap_or(user.to_string())
-        ),
-        (None, true) => "Leave the password empty and press Enter to use your face.".to_string(),
-        (None, false) => "Choose who's signing in and type the password.".to_string(),
+    let who = me.or(user).unwrap_or_else(crate::backend::accounts::me);
+    let desc = if auto {
+        format!("Skipped: {who} signs in automatically. It still shows after you log out.")
+    } else if super::sign_in::login_face() {
+        "Leave the password empty and press Enter to use your face.".to_string()
+    } else {
+        format!("{who} types the password.")
     };
-    let who = me.unwrap_or_else(crate::backend::accounts::me);
-    let login_art = widgets::drawing(96, move |cr, p, _, w, h| draw_login(cr, p, w, h, colours, &who));
-    let n = if theme.is_empty() { "2" } else { "3" };
-    steps.append(&step(
-        &nums,
-        n,
-        Some(login_art.upcast()),
-        "Login screen",
-        &desc,
-        Some(if auto.is_some() { "Skipped" } else { "Shown" }),
-        auto.is_some(),
-    ));
+    let login_art = widgets::drawing(96, move |cr, _, _, w, h| draw_splash(cr, w, h, login, true));
+    let tag = if auto { "Skipped" } else { "Shown" };
+    steps.append(&step(&nums, "3", Some(login_art.upcast()), "Login screen", &desc, Some(tag), auto));
 
     // 4. The desktop.
     let desc = if hibernates {
@@ -228,7 +175,6 @@ fn preview(page: &Page, theme: &str, menu: Option<bool>, auto: Option<&str>, hib
     overlay.add_overlay(&rail);
     overlay.set_measure_overlay(&rail, false);
     content.append(&overlay);
-    pv.foot("dialog-information-symbolic", "Changes here open a terminal, which asks for your password.");
 }
 
 /// One step: its number, a small picture, what happens there, and a tag.
@@ -315,14 +261,7 @@ fn in_section_colour(w: &impl IsA<gtk::Widget>) {
 }
 
 /// Limine's menu, small: the menu's title and Omarchy picked.
-fn draw_menu(
-    cr: &gtk::cairo::Context,
-    p: &sketch::Pal,
-    section: sketch::Rgb,
-    w: f64,
-    h: f64,
-    colours: Option<(sketch::Rgb, sketch::Rgb, sketch::Rgb)>,
-) {
+fn draw_menu(cr: &gtk::cairo::Context, p: &sketch::Pal, section: sketch::Rgb, w: f64, h: f64, colours: Option<Colours>) {
     let (bg, fg, accent) = colours.unwrap_or((sketch::mix(p.bg, (0.0, 0.0, 0.0), 0.4), p.text, section));
     sketch::set(cr, bg, 1.0);
     cr.rectangle(0.0, 0.0, w, h);
@@ -348,194 +287,183 @@ fn draw_menu(
     }
 }
 
-/// The login screen, small: who signs in and the password field, in the theme's colours.
-fn draw_login(
-    cr: &gtk::cairo::Context,
-    p: &sketch::Pal,
-    w: f64,
-    h: f64,
-    colours: Option<(sketch::Rgb, sketch::Rgb, sketch::Rgb)>,
-    who: &str,
-) {
-    let (bg, fg, accent) = colours.unwrap_or((sketch::mix(p.bg, (0.0, 0.0, 0.0), 0.4), p.text, p.accent));
+/// The start-up or login screen, small: Omarchy's wordmark (as a bar) with the password
+/// field or the progress bar under it.
+fn draw_splash(cr: &gtk::cairo::Context, w: f64, h: f64, (bg, fg, accent): Colours, field: bool) {
     sketch::set(cr, bg, 1.0);
     cr.rectangle(0.0, 0.0, w, h);
     let _ = cr.fill();
-    let cx = w / 2.0;
-    sketch::set(cr, super::accounts::swatch_for(who), 1.0);
-    cr.arc(cx, 30.0, 13.0, 0.0, std::f64::consts::TAU);
-    let _ = cr.fill();
-    cr.select_font_face("sans-serif", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
-    cr.set_font_size(8.5);
-    if let Ok(ext) = cr.text_extents(who) {
-        sketch::set(cr, fg, 0.95);
-        cr.move_to(cx - ext.width() / 2.0 - ext.x_bearing(), 56.0);
-        let _ = cr.show_text(who);
+    cr.select_font_face("monospace", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
+    cr.set_font_size(16.0);
+    if let Ok(e) = cr.text_extents("OMARCHY") {
+        sketch::set(cr, accent, 1.0);
+        cr.move_to(w / 2.0 - e.width() / 2.0 - e.x_bearing(), h / 2.0 + 4.0);
+        let _ = cr.show_text("OMARCHY");
+        cr.new_path();
     }
-    sketch::set(cr, fg, 0.25);
+    let (x, y) = (w / 2.0 - 26.0, h / 2.0 + 16.0);
+    sketch::set(cr, fg, 0.9);
+    if !field {
+        cr.rectangle(x, y + 4.0, 24.0, 2.0);
+        let _ = cr.fill();
+        sketch::set(cr, fg, 0.25);
+        cr.rectangle(x + 24.0, y + 4.0, 28.0, 2.0);
+        let _ = cr.fill();
+        return;
+    }
     cr.set_line_width(1.0);
-    sketch::rounded(cr, cx - 40.0, 64.0, 80.0, 14.0, 4.0);
+    cr.rectangle(x, y, 52.0, 10.0);
     let _ = cr.stroke();
-    sketch::set(cr, accent, 0.9);
-    cr.arc(cx + 33.0, 71.0, 3.0, 0.0, std::f64::consts::TAU);
-    let _ = cr.fill();
+    for i in 0..5 {
+        cr.arc(x + 7.0 + i as f64 * 5.0, y + 5.0, 1.3, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+    }
 }
 
-fn start_up(page: &Page, menu: Option<bool>) {
-    let any = ["omarchy-snapshot", "omarchy-setup-direct-boot"].iter().any(|c| cmd::present(c));
-    if !any {
-        return;
-    }
-    let g = page.group("Start-up");
-    if cmd::present("omarchy-setup-direct-boot") {
-        let controls = widgets::hbox(10);
-        if let Some(shown) = menu {
-            controls.append(&widgets::label(if shown { "Shown" } else { "Skipped" }, "row-value"));
+/// The boot menu, and the snapshots it lists.
+pub(crate) fn start_up(g: &widgets::Group, snapshots: usize) {
+    if boot_menu_shown() != Some(false) && cmd::output(&["omarchy-boot-backend"]).is_some_and(|b| b == "limine") {
+        let now = menu_wait().unwrap_or(1);
+        let mut options: Vec<(String, String)> = vec![("0".into(), "Skip it".into())];
+        for n in [1, 3, 5, 10, 30] {
+            options.push((n.to_string(), if n == 1 { "Wait 1 second".into() } else { format!("Wait {n} seconds") }));
         }
-        let b = gtk::Button::with_label("Change…");
-        b.add_css_class("acc-small");
-        b.set_tooltip_text(Some("Adds or removes a firmware boot entry so the computer starts Omarchy without the boot menu"));
-        b.connect_clicked(|_| in_terminal("omarchy-setup-direct-boot"));
-        controls.append(&b);
-        let r = widgets::icon_row("view-list-symbolic", "Boot menu", "Skip it to start right away", Some(controls.upcast_ref()));
-        widgets::keywords("boot directly uki efi limine bootloader menu skip direct boot");
-        g.add(&r);
-    }
-    if cmd::present("omarchy-snapshot") {
-        let (r, _) = widgets::nav_row(
-            Some("document-open-recent-symbolic"),
-            "Restore a snapshot",
-            "Go back to how the system was. Make one first from About.",
-            "",
-            || in_terminal("omarchy-snapshot restore"),
+        if !options.iter().any(|(n, _)| *n == now.to_string()) {
+            options.push((now.to_string(), format!("Wait {now} seconds")));
+        }
+        let (r, _) = widgets::choice_row(
+            "Boot menu",
+            "Where a snapshot can be started. Skipping it starts Omarchy right away, so set a wait before you need one.",
+            options,
+            &now.to_string(),
+            |n| run_admin(&["boot-menu", &n], None, "Boot menu saved", "boot"),
         );
-        widgets::keywords("snapper rollback undo btrfs backup");
+        widgets::keywords("boot directly uki efi limine bootloader menu skip direct boot timeout wait seconds");
         g.add(&r);
     }
+    let count = if snapshots > 0 { snapshots.to_string() } else { String::new() };
+    let (r, _) =
+        widgets::nav_row(None, "Snapshots", "Go back to how the system was, on Updates", &count, || window::navigate("updates"));
+    widgets::keywords("recovery snapper rollback undo btrfs restore a snapshot earlier generations backup");
+    g.add(&r);
 }
 
-fn look(page: &Page, current: &str) {
-    let themes = lines("omarchy-plymouth-list");
-    if themes.is_empty() {
-        return;
-    }
-    let g = page.group("Look");
-    let mut options: Vec<(String, String)> = themes.iter().map(|t| (t.clone(), nice(t))).collect();
-    if current == "default" || !themes.iter().any(|t| t == current) {
-        options.insert(0, ("default".into(), "Omarchy".into()));
-    }
-    let selected = if themes.iter().any(|t| t == current) { current.to_string() } else { "default".into() };
-    let dd = widgets::dropdown(&options, &selected);
-    dd.add_css_class("dfa-dropdown");
-    let (opts, themes, current) = (options.clone(), themes.clone(), current.to_string());
-    dd.connect_selected_notify(move |d| {
-        let Some((t, _)) = opts.get(d.selected() as usize) else { return };
-        if *t == current {
-            return;
-        }
-        if t == "default" {
-            in_terminal("omarchy-plymouth-reset");
-        } else if themes.contains(t) {
-            in_terminal(&format!("omarchy-plymouth-set-by-theme {}", cmd::shell_quote(t)));
-        }
+/// Signing in by itself, and hibernation.
+pub(crate) fn signing_in(g: &widgets::Group) {
+    let (user, auto) = login_user();
+    let user = user.unwrap_or_else(crate::backend::accounts::me);
+    let desc = match auto {
+        true if encrypted() => format!("As {user}, once the disk is unlocked"),
+        true => format!("As {user}"),
+        false => format!("The login screen asks for {user}'s password"),
+    };
+    let u = user.clone();
+    let (r, sw) = widgets::switch_row("Sign in automatically", &desc, auto, move |on| {
+        let done =
+            if on { "You're signed in automatically from the next start" } else { "The login screen asks for your password" };
+        run_admin(&["login-user", &u, if on { "1" } else { "0" }], None, done, "boot");
     });
-    let r = widgets::icon_row(
-        "preferences-desktop-appearance-symbolic",
-        "Style from a theme",
-        "For start-up and login",
-        Some(dd.upcast_ref()),
-    );
-    r.set_tooltip_text(Some("Colours and logo for the boot and login screens. A terminal opens and asks for your password."));
-    widgets::keywords("plymouth sddm splash boot screen login greeter theme colors");
-    g.add(&r);
-}
-
-fn signing_in(page: &Page, auto: Option<&str>, hib_setup: bool, hibernates: bool) {
-    let g = page.group("Signing in");
-    let value = widgets::label(if auto.is_some() { "On" } else { "Off" }, "row-value");
-    let r = widgets::icon_row(
-        "avatar-default-symbolic",
-        "Sign in automatically",
-        &match auto {
-            Some(user) if encrypted() => format!("As {user}, once the disk is unlocked"),
-            Some(user) => format!("As {user}"),
-            None => "The login screen asks who's signing in".to_string(),
-        },
-        Some(value.upcast_ref()),
-    );
-    widgets::keywords("autologin automatic login sddm");
+    sw.set_sensitive(cmd::present("omarchy-system-login") && crate::platform::system_ready());
+    if !encrypted() {
+        r.set_tooltip_text(Some("The disk isn't encrypted, so anyone who starts the computer gets in."));
+    }
+    widgets::keywords("autologin automatic login greetd password start");
     g.add(&r);
 
-    if !hib_setup {
-        let r = widgets::icon_row("weather-clear-night-symbolic", "Hibernation", "Not available on this system", None);
+    if !cmd::present("omarchy-hibernation-setup") {
+        let r = widgets::row("Hibernation", "Not available on this system", None);
         widgets::keywords("hibernate swap resume suspend sleep disk");
         g.add(&r);
         return;
     }
-    let sw = gtk::Switch::new();
-    sw.set_active(hibernates);
-    sw.connect_active_notify(move |s| {
-        if s.is_active() != hibernates {
-            in_terminal(if hibernates { "omarchy-hibernation-remove" } else { "omarchy-hibernation-setup" });
+    let hibernates = crate::platform::hibernation_available();
+    let desc = if hibernates {
+        "Saves everything to disk, then switches off"
+    } else {
+        "Setting it up makes a swap file and changes the boot settings"
+    };
+    let (r, _) = widgets::switch_row("Hibernation", desc, hibernates, move |on| {
+        if on != hibernates {
+            in_terminal(if on { "omarchy-hibernation-setup" } else { "omarchy-hibernation-remove" });
         }
     });
-    let r = widgets::icon_row(
-        "weather-clear-night-symbolic",
-        "Hibernation",
-        if hibernates {
-            "Saves everything to disk, then switches off"
-        } else {
-            "Setting it up makes a swap file and changes the boot settings"
-        },
-        Some(sw.upcast_ref()),
-    );
-    widgets::keywords("hibernate swap resume suspend sleep disk");
+    widgets::keywords("hibernate hibernation swap resume suspend sleep disk");
     g.add(&r);
 }
 
-fn repairs(page: &Page) {
-    let any = ["omarchy-plymouth-reset", "omarchy-refresh-sddm", "omarchy-refresh-limine"].iter().any(|c| cmd::present(c));
-    if !any {
-        return;
-    }
-    let g = page.group("");
-    let (r, _) = widgets::nav_row(
-        Some("applications-engineering-symbolic"),
-        "If something goes wrong",
-        "Repairs, and Omarchy's own look",
-        "",
-        || {
-            widgets::subpage("If something goes wrong", 560, |p| {
-                let g = p.group("If something goes wrong");
-                g.note("Each one opens a terminal and asks for your password.");
-                if cmd::present("omarchy-plymouth-reset") {
-                    let (r, _) = widgets::button_row(
-                        "Back to default",
-                        "Restore Omarchy's own boot and login screens.",
-                        "Restore…",
-                        |_| in_terminal("omarchy-plymouth-reset"),
-                    );
-                    g.add(&r);
-                }
-                if cmd::present("omarchy-refresh-sddm") {
-                    let (r, _) = widgets::button_row(
-                        "Repair login screen",
-                        "Reinstall the login screen if it looks broken.",
-                        "Repair…",
-                        |_| in_terminal("omarchy-refresh-sddm"),
-                    );
-                    g.add(&r);
-                }
-                if cmd::present("omarchy-refresh-limine") {
-                    let (r, _) =
-                        widgets::button_row("Repair the boot menu", "Rebuild the boot menu's settings.", "Repair…", |_| {
-                            in_terminal("omarchy-refresh-limine")
-                        });
-                    g.add(&r);
-                }
-            });
-        },
-    );
-    widgets::keywords("plymouth sddm reset original refresh fix login limine bootloader repair grub");
+/// Omarchy's own login screen and boot menu again, when they're broken.
+pub(crate) fn repairs(g: &widgets::Group) {
+    let (r, _) = widgets::nav_row(None, "If something goes wrong", "Repairs, and Omarchy's own look", "", || {
+        widgets::subpage("If something goes wrong", 560, |p| {
+            let g = p.group("If something goes wrong");
+            g.note("Each one asks for your password.");
+            let b =
+                widgets::confirm_button("Restore", "Use the desktop's theme again?", |_| match crate::platform::splash::request(
+                    None, None,
+                ) {
+                    Ok(args) => {
+                        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                        run_admin(&args, None, "The boot and login screens follow your theme again", "boot");
+                    }
+                    Err(e) => window::toast(&e),
+                });
+            g.add(&widgets::row(
+                "Back to default",
+                "Both screens follow the desktop's theme, as Omarchy sets them up.",
+                Some(b.upcast_ref()),
+            ));
+            if cmd::present("omarchy-system-login") {
+                let (user, auto) = login_user();
+                let user = user.unwrap_or_else(crate::backend::accounts::me);
+                let (r, _) = widgets::button_row(
+                    "Repair login screen",
+                    "Writes the login screen's settings again, for the same person.",
+                    "Repair",
+                    move |_| {
+                        run_admin(
+                            &["login-user", &user, if auto { "1" } else { "0" }],
+                            None,
+                            "The login screen is set up again",
+                            "boot",
+                        )
+                    },
+                );
+                g.add(&r);
+            }
+            if cmd::present("omarchy-update-boot-splash") {
+                let (r, _) = widgets::button_row(
+                    "Repair the start-up screen",
+                    "Builds the files the computer starts from again. It takes a minute or two, in a terminal.",
+                    "Repair…",
+                    |_| in_terminal("sudo omarchy-update-boot-splash"),
+                );
+                g.add(&r);
+            }
+            if cmd::present("omarchy-refresh-limine") {
+                let (r, _) = widgets::button_row(
+                    "Repair the boot menu",
+                    "Puts Omarchy's own boot menu settings back, in a terminal. The old ones are kept beside them.",
+                    "Repair…",
+                    |_| in_terminal("omarchy-refresh-limine"),
+                );
+                g.add(&r);
+            }
+        });
+    });
+    widgets::keywords("plymouth splash greetd reset original refresh fix login limine bootloader repair");
     g.add(&r);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn who_greetd_signs_in() {
+        let screen = "[default_session]\ncommand = \"/usr/share/omarchy/default/splash/greeter ada\"\nuser = \"greeter\"\n";
+        assert_eq!(parse_greetd(screen), (Some("ada".into()), false));
+        let auto = format!("{screen}[initial_session]\ncommand = \"x\"\nuser = \"ada\"\n");
+        assert_eq!(parse_greetd(&auto), (Some("ada".into()), true));
+        assert_eq!(parse_greetd("nonsense ["), (None, false));
+    }
 }

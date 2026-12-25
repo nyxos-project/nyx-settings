@@ -13,7 +13,7 @@ pub fn tools() -> Value {
         {"name": "settings.pages", "description": "The pages of Nyx Settings (id, title, what each covers).", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}},
         {"name": "settings.open", "description": "Show a page of Nyx Settings (by id or title from settings.pages) for the person to change something themselves.", "inputSchema": {"type": "object", "properties": {"page": {"type": "string"}}, "required": ["page"]}},
         {"name": "settings.capabilities", "description": "What this computer can do now: installed programs, services, hardware, each available or why not.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}},
-        {"name": "settings.value", "description": "A setting of a NyxOS configuration domain (dock, control-center, switcher, bar, shell, idle, appearance, notifications): the value in effect, NyxOS's default, and the person's own value if they set one.", "inputSchema": {"type": "object", "properties": {"domain": {"type": "string"}, "key": {"type": "string"}}, "required": ["domain", "key"]}},
+        {"name": "settings.value", "description": "A setting of a Nyx configuration domain (dock, control-center, switcher, bar, shell, idle, appearance, notifications): the value in effect, the default, and the person's own value if they set one.", "inputSchema": {"type": "object", "properties": {"domain": {"type": "string"}, "key": {"type": "string"}}, "required": ["domain", "key"]}},
         {"name": "settings.devices", "description": "Devices with their own settings that Settings remembers (displays, mice, sound devices), and when each was last seen.", "inputSchema": {"type": "object", "properties": {}}},
         {"name": "settings.virtual_monitors", "description": "Virtual monitors (one wide screen split into two or three): whether they're on, each split screen's layout and regions as Hyprland has them now, and the saved layouts. Changing them is for the person, on the Displays page or with `nyx display virtual`.", "inputSchema": {"type": "object", "properties": {}}},
     ])
@@ -308,7 +308,7 @@ fn explain(domain: &str, key: &str) -> Result<Value, String> {
     let source = match (&user, at(Layer::System)?, at(Layer::Defaults)?) {
         (Some(_), ..) => "yours",
         (None, Some(_), _) => "administrator's",
-        (None, None, Some(_)) => "NyxOS default",
+        (None, None, Some(_)) => "default",
         _ => "the program's own",
     };
     let j = |v: &Option<toml::Value>| v.as_ref().and_then(|v| serde_json::to_value(v).ok()).unwrap_or(Value::Null);

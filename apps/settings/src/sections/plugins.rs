@@ -1,6 +1,6 @@
 //! Bar Plugins: the plugins you added as a short list with switches, beside the picked
 //! one's details (what it adds, who made it, where it came from, Update and Remove).
-//! The ones Omarchy or NyxOS comes with are one row that opens their own list.
+//! The ones Omarchy comes with are one row that opens their own list.
 
 use crate::widgets::{self, Page};
 use crate::{cmd, paths, window};
@@ -15,10 +15,6 @@ fn refresh_later() {
     glib::timeout_add_local_once(std::time::Duration::from_millis(800), || window::rebuild("plugins"));
 }
 
-fn nyxos() -> bool {
-    crate::platform::PLATFORM == crate::platform::Platform::NyxOS
-}
-
 /// A plugin, from the plugin list and its own manifest.
 #[derive(Clone)]
 struct Plugin {
@@ -27,7 +23,7 @@ struct Plugin {
     kinds: Vec<String>,
     enabled: bool,
     can_disable: bool,
-    /// Came with Omarchy or NyxOS (can't be removed).
+    /// Came with Omarchy (can't be removed).
     own: bool,
     dir: Option<PathBuf>,
     manifest: Value,
@@ -123,44 +119,8 @@ fn omarchy_plugins() -> Option<Vec<Plugin>> {
     )
 }
 
-/// NyxOS: Nyx plugins through `nyx plugin` (the bar's now; the Control Center's and the
-/// desktop's later). The ones NyxOS comes with can only be turned off.
-fn nyx_plugins() -> Option<Vec<Plugin>> {
-    let list: Vec<Value> = cmd::output(&["nyx", "plugin", "list", "--json"])
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .and_then(|v: Value| v.as_array().cloned())?;
-    Some(
-        list.iter()
-            .map(|p| {
-                let id = p.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-                let dir = p.get("path").and_then(Value::as_str).map(PathBuf::from).filter(|d| d.is_dir());
-                Plugin {
-                    name: p.get("name").and_then(Value::as_str).unwrap_or(&id).to_string(),
-                    kinds: kinds_of(p),
-                    enabled: p
-                        .get("enabled")
-                        .and_then(Value::as_object)
-                        .is_some_and(|parts| parts.values().any(|v| v.as_array().is_some_and(|a| !a.is_empty()))),
-                    can_disable: true,
-                    own: p.get("source").and_then(Value::as_str) == Some("packaged"),
-                    cloned_from: None,
-                    manifest: if dir.is_some() { read_manifest(&dir) } else { p.clone() },
-                    dir,
-                    id,
-                }
-            })
-            .collect(),
-    )
-}
-
 fn set_enabled(id: &str, on: bool) {
-    let args: Vec<String> = if nyxos() {
-        vec!["nyx".into(), "plugin".into(), if on { "enable" } else { "disable" }.into(), id.into()]
-    } else {
-        vec![if on { "omarchy-plugin-enable" } else { "omarchy-plugin-disable" }.into(), id.into()]
-    };
-    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    cmd::run_async(&refs, |r| {
+    cmd::run_async(&[if on { "omarchy-plugin-enable" } else { "omarchy-plugin-disable" }, id], |r| {
         if let Err(e) = r {
             window::toast(&format!("{e}"));
         }
@@ -178,7 +138,7 @@ fn plugin_switch(p: &Plugin) -> gtk::Switch {
 }
 
 pub fn build(page: &Page) {
-    let Some(list) = (if nyxos() { nyx_plugins() } else { omarchy_plugins() }).filter(|l| !l.is_empty()) else {
+    let Some(list) = omarchy_plugins().filter(|l| !l.is_empty()) else {
         page.banner("Couldn't list plugins.", true);
         return;
     };
@@ -208,8 +168,7 @@ pub fn build(page: &Page) {
         widgets::button_row("Update plugins", "Fetch the latest version of every plugin added from git.", "Update all", |b| {
             b.set_sensitive(false);
             let b = b.clone();
-            let args: &[&str] = if nyxos() { &["nyx", "plugin", "update", "--yes"] } else { &["omarchy-plugin-update", "--yes"] };
-            cmd::run_async(args, move |r| {
+            cmd::run_async(&["omarchy-plugin-update", "--yes"], move |r| {
                 b.set_sensitive(true);
                 match r {
                     Ok(_) => window::toast("Plugins updated"),
@@ -228,20 +187,18 @@ pub fn build(page: &Page) {
     let g = page.plain_group("");
     let head = widgets::hbox(6);
     head.add_css_class("pg-heading");
-    let t = widgets::label(if nyxos() { "ADDED" } else { "ADDED BY YOU" }, "group-title");
+    let t = widgets::label("ADDED BY YOU", "group-title");
     head.append(&t);
     head.append(&widgets::label(&format!("· {}", added.len()), "pg-count"));
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
     head.append(&spacer);
-    if !nyxos() {
-        let find = widgets::labeled_button("edit-find-symbolic", "Find more");
-        find.add_css_class("flat");
-        find.set_valign(gtk::Align::Center);
-        find.set_tooltip_text(Some("Browse the Omarchy plugin catalog"));
-        find.connect_clicked(|_| cmd::spawn(&["xdg-open", "https://plugins.omarchy.org/"]));
-        head.append(&find);
-    }
+    let find = widgets::labeled_button("edit-find-symbolic", "Find more");
+    find.add_css_class("flat");
+    find.set_valign(gtk::Align::Center);
+    find.set_tooltip_text(Some("Browse the Omarchy plugin catalog"));
+    find.connect_clicked(|_| cmd::spawn(&["xdg-open", "https://plugins.omarchy.org/"]));
+    head.append(&find);
     g.add(&head);
     let card = widgets::vbox(0);
     card.add_css_class("settings-card");
@@ -271,11 +228,7 @@ pub fn build(page: &Page) {
         card.append(&r);
     }
     if added.is_empty() {
-        card.append(&widgets::row(
-            "None yet",
-            if nyxos() { "Plugins you add appear here." } else { "Find more in the Omarchy plugin catalog." },
-            None,
-        ));
+        card.append(&widgets::row("None yet", "Find more in the Omarchy plugin catalog.", None));
     }
     g.add(&card);
 
@@ -283,7 +236,7 @@ pub fn build(page: &Page) {
     if !own.is_empty() {
         let g = page.group("");
         let on = own.iter().filter(|p| p.enabled).count();
-        let title = if nyxos() { "Included with NyxOS" } else { "Omarchy's own" };
+        let title = "Omarchy's own";
         let names: Vec<&str> = own.iter().take(3).map(|p| p.name.as_str()).collect();
         let desc = format!("{} and more", names.join(", "));
         let own2 = own.clone();
@@ -292,11 +245,7 @@ pub fn build(page: &Page) {
                 let own = own2.clone();
                 let d = widgets::subpage(title, 600, move |p| {
                     let g = p.group(title);
-                    g.note(if nyxos() {
-                        "These come with NyxOS; they can be turned off, not removed."
-                    } else {
-                        "These come with Omarchy; they can be turned off, not removed."
-                    });
+                    g.note("These come with Omarchy; they can be turned off, not removed.");
                     for plugin in &own {
                         g.add(&widgets::row(&plugin.name, &plugin.kinds_text(), Some(plugin_switch(plugin).upcast_ref())));
                     }
@@ -323,7 +272,6 @@ fn bar_section(id: &str) -> Option<&'static str> {
 
 fn about_kind(p: &Plugin, kind: &str) -> String {
     match kind {
-        "bar widget" if nyxos() => "A part of the bar".into(),
         "bar widget" => bar_section(&p.id)
             .map(String::from)
             .unwrap_or_else(|| if p.enabled { "Not placed on the bar".into() } else { "Off".into() }),
@@ -360,7 +308,7 @@ fn fill_detail(detail: &gtk::Box, p: &Plugin) {
         by.push(format!("version {v}"));
     }
     if p.own {
-        by.push(if nyxos() { "comes with NyxOS".into() } else { "comes with Omarchy".into() });
+        by.push("comes with Omarchy".into());
     } else if let Some(s) = p.source() {
         by.push(format!("from {}", s.split('/').next().unwrap_or(&s)));
     }
@@ -371,22 +319,15 @@ fn fill_detail(detail: &gtk::Box, p: &Plugin) {
     }
     let buttons = widgets::hbox(8);
     buttons.set_margin_top(6);
-    if !p.own && (p.dir.as_ref().is_some_and(|d| d.join(".git").exists()) || nyxos()) {
+    if !p.own && p.dir.as_ref().is_some_and(|d| d.join(".git").exists()) {
         let update = widgets::labeled_button("software-update-available-symbolic", "Update");
         let id = p.id.clone();
         update.connect_clicked(move |b| {
             b.set_sensitive(false);
             let b = b.clone();
-            let args: Vec<String> = if nyxos() {
-                vec!["nyx".into(), "plugin".into(), "update".into(), id.clone(), "--yes".into()]
-            } else {
-                vec!["omarchy-plugin-update".into(), id.clone(), "--yes".into()]
-            };
+            let id = id.clone();
             cmd::background(
-                move || {
-                    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-                    cmd::run(&refs)
-                },
+                move || cmd::run(&["omarchy-plugin-update", &id, "--yes"]),
                 move |r| {
                     b.set_sensitive(true);
                     match r {
@@ -404,13 +345,7 @@ fn fill_detail(detail: &gtk::Box, p: &Plugin) {
         let remove = widgets::confirm_button("Remove", "Click again to remove", move |b| {
             b.set_sensitive(false);
             let n = n.clone();
-            let args: Vec<String> = if nyxos() {
-                vec!["nyx".into(), "plugin".into(), "remove".into(), id.clone(), "--yes".into()]
-            } else {
-                vec!["omarchy-plugin-remove".into(), id.clone(), "--yes".into()]
-            };
-            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-            cmd::run_async(&refs, move |r| {
+            cmd::run_async(&["omarchy-plugin-remove", &id, "--yes"], move |r| {
                 match r {
                     Ok(_) => window::toast(&format!("Removed {n}")),
                     Err(e) => window::toast(&format!("{e}")),

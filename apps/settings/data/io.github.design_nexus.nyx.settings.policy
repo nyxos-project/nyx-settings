@@ -14,4 +14,15 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/nyx-settings/nyx-settings-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.allow_gui">false</annotate>
   </action>
+  <action id="io.github.design_nexus.nyx.settings.snapshots">
+    <description>List the system's snapshots</description>
+    <message>Authentication is required to list the system's snapshots</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/nyx-settings/nyx-settings-snapshots</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">false</annotate>
+  </action>
 </policyconfig>

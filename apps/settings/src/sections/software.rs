@@ -46,7 +46,6 @@ pub fn build(page: &Page) {
             &[],
         ));
     }
-    more(page);
     pv.foot(
         "emblem-ok-symbolic",
         "Changes save when you press Enter or leave a field. Removing a launcher can be undone for a few seconds.",
@@ -62,13 +61,19 @@ enum Kind {
 }
 
 #[derive(Debug, PartialEq, Clone)]
-struct Launcher {
+pub struct Launcher {
     /// The file name without `.desktop`, which the remove scripts take.
-    id: String,
-    name: String,
+    pub id: String,
+    pub name: String,
     /// Icon name or file, from the desktop file.
     icon: String,
     kind: Kind,
+}
+
+impl Launcher {
+    pub fn is_web(&self) -> bool {
+        matches!(self.kind, Kind::Web(_))
+    }
 }
 
 /// Read one desktop file: a web app (`omarchy-launch-webapp URL`) or a terminal
@@ -89,7 +94,8 @@ fn parse_launcher(id: &str, text: &str) -> Option<Launcher> {
     None
 }
 
-fn launchers() -> Vec<Launcher> {
+/// The web and terminal apps in the app launcher.
+pub fn launchers() -> Vec<Launcher> {
     let dir = paths::data_home().join("applications");
     let mut found: Vec<Launcher> = std::fs::read_dir(dir)
         .into_iter()
@@ -763,8 +769,8 @@ fn draw_window(cr: &gtk::cairo::Context, p: &Pal, w: f64, h: f64, name: &str, ki
 // ----- One level down: installers, packages, updates -----
 
 /// The rows under the list, each opening its own page.
-fn more(page: &Page) {
-    let g = page.group("");
+/// Omarchy's installers, a package search, and the channel and maintenance, as rows in `g`.
+pub fn more(g: &widgets::Group) {
     let installed = Rc::new(Installed::read());
 
     let available: usize =
@@ -1022,7 +1028,7 @@ const GROUPS: &[(&str, &str, &[Item])] = &[
             ),
             ("Dropbox", Check::Pkgs(&["dropbox"]), "omarchy-install-service-dropbox", Some("omarchy-remove-service-dropbox")),
             ("Signal", Check::Pkgs(&["signal-desktop"]), "omarchy-install-service-signal", None),
-            ("Spotify", Check::Pkgs(&["spotify"]), "omarchy-install-service-spotify", None),
+            ("Spotify", Check::Pkgs(&["spotify"]), "sudo pacman -S --needed spotify", None),
             ("Sunshine", Check::Pkgs(&["sunshine"]), "omarchy-install-service-sunshine", Some("omarchy-remove-service-sunshine")),
             (
                 "Tailscale",
@@ -1091,7 +1097,7 @@ fn item_button_kind(item: &Item, installed: &Installed) -> Option<(bool, Action)
                 _ => None,
             },
         }
-    } else if !install.is_empty() && cmd::present(install) {
+    } else if install.split(' ').next().is_some_and(|program| !program.is_empty() && cmd::present(program)) {
         Some((false, Action::Script(install)))
     } else {
         None

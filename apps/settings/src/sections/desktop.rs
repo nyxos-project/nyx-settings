@@ -21,7 +21,7 @@ fn config(name: &str) -> PathBuf {
     glib::user_config_dir().join("nyx").join(name)
 }
 
-/// The shell components' settings are NyxOS configuration domains: NyxOS's defaults, an
+/// The shell components' settings are Nyx configuration domains: the defaults, an
 /// administrator's, then the user's file with only what they changed. Each component
 /// owns its domain's format and schema; Settings reads them merged and sets or resets
 /// one key at a time in the user's file.
@@ -1744,30 +1744,27 @@ pub fn build_control_center(page: &Page) {
         Some(sw.upcast_ref()),
     ));
 
-    // Omarchy's bar takes these as its plugins; Nyx Bar's items (NyxOS) are its own
-    // plugins, under Bar Plugins.
-    if crate::platform::PLATFORM == crate::platform::Platform::Omarchy {
-        let g = page.group("In the bar");
-        let status_on = on_bar("design-nexus.status");
-        let button_on = on_bar("design-nexus.control-center");
-        let (strip, st, btn) = cc_bar_strip(status_on, button_on);
-        g.add(&strip);
-        g.add(&bar_switch(
-            "design-nexus.status",
-            "weather-few-clouds-symbolic",
-            "Nyx Status",
-            "Weather, CPU, memory, network, sound and battery. What it shows is set under Bar Plugins.",
-            move |on| strip_mark(&st, on),
-        ));
-        g.add(&bar_switch(
-            "design-nexus.control-center",
-            "view-grid-symbolic",
-            "Control Center button",
-            "One icon that opens and closes it.",
-            move |on| strip_mark(&btn, on),
-        ));
-        widgets::keywords("bar status widget weather cpu memory battery button");
-    }
+    // Omarchy's bar takes these as its plugins.
+    let g = page.group("In the bar");
+    let status_on = on_bar("design-nexus.status");
+    let button_on = on_bar("design-nexus.control-center");
+    let (strip, st, btn) = cc_bar_strip(status_on, button_on);
+    g.add(&strip);
+    g.add(&bar_switch(
+        "design-nexus.status",
+        "weather-few-clouds-symbolic",
+        "Nyx Status",
+        "Weather, CPU, memory, network, sound and battery. What it shows is set under Bar Plugins.",
+        move |on| strip_mark(&st, on),
+    ));
+    g.add(&bar_switch(
+        "design-nexus.control-center",
+        "view-grid-symbolic",
+        "Control Center button",
+        "One icon that opens and closes it.",
+        move |on| strip_mark(&btn, on),
+    ));
+    widgets::keywords("bar status widget weather cpu memory battery button");
 
     let g = page.group("Tiles");
     let count = if n_pages == 1 { "1 page".to_string() } else { format!("{n_pages} pages") };
@@ -1800,7 +1797,7 @@ pub fn build_control_center(page: &Page) {
     );
     g.add(&r);
     widgets::keywords("tiles layout pages edit pencil change add remove move");
-    // The user's own layout goes; NyxOS's (or the Control Center's own) shows through.
+    // The user's own layout goes; the standard one shows through.
     let reset =
         widgets::confirm_button("Restore", "Click again to restore", move |_| match reset_key("control-center", "pages") {
             Ok(()) => run(&["systemctl", "--user", "try-restart", "nyx-control-center.service"], || {
@@ -2103,9 +2100,7 @@ pub fn build_notifications(page: &Page) {
         return;
     };
     let nyx = notifyd::mode().as_deref() == Some("nyx");
-    // Only Omarchy has another notification service to hand pop-ups to; NyxOS's are always
-    // the Notification Center's, and its bar's bell is a Nyx Bar plugin.
-    let omarchy = crate::platform::PLATFORM == crate::platform::Platform::Omarchy;
+    // Omarchy's own pop-ups can be handed over to.
     let apps = notifyd::apps();
     let state = Rc::new(RefCell::new(settings));
     let save: Rc<dyn Fn()> = {
@@ -2123,7 +2118,7 @@ pub fn build_notifications(page: &Page) {
         })
     };
     let with_text = Rc::new(Cell::new(!state.borrow()["hide_popup_text"].as_bool().unwrap_or(false)));
-    let bell_on = Rc::new(Cell::new(omarchy && on_bar("design-nexus.notification-center")));
+    let bell_on = Rc::new(Cell::new(on_bar("design-nexus.notification-center")));
 
     // ---- The picture: pop-ups at the top right, and tonight's quiet hours.
     let pv = page.split();
@@ -2263,47 +2258,45 @@ pub fn build_notifications(page: &Page) {
     );
 
     // ---- The controls.
-    let g = page.group(if omarchy { "Pop-ups shown by" } else { "Pop-ups" });
-    if omarchy {
-        let choices = [
-            ("nyx", "Nyx Notification Center", "With an Inbox, pinned notifications and the history"),
-            ("omarchy", "Omarchy", "History is still kept"),
-        ];
-        let mut first: Option<gtk::CheckButton> = None;
-        for (id, title, desc) in choices {
-            let check = gtk::CheckButton::new();
-            match &first {
-                Some(f) => check.set_group(Some(f)),
-                None => first = Some(check.clone()),
-            }
-            check.set_active((id == "nyx") == nyx);
-            check.set_valign(gtk::Align::Center);
-            check.connect_toggled(move |c| {
-                if !c.is_active() {
-                    return;
-                }
-                let arg = if id == "nyx" { "--use-nyx-popups" } else { "--use-omarchy-popups" };
-                window::toast("Switching who shows notifications…");
-                run(&["nyx-notification-center", arg], || {
-                    window::toast("Done");
-                    window::rebuild("notifications");
-                });
-            });
-            let r = widgets::row(title, desc, None);
-            r.prepend(&check);
-            r.add_css_class("nt-choice");
-            if (id == "nyx") == nyx {
-                r.add_css_class("picked");
-            }
-            let click = gtk::GestureClick::new();
-            let c2 = check.clone();
-            click.connect_released(move |_, _, _, _| c2.set_active(true));
-            r.add_controller(click);
-            r.set_cursor_from_name(Some("pointer"));
-            g.add(&r);
+    let g = page.group("Pop-ups shown by");
+    let choices = [
+        ("nyx", "Nyx Notification Center", "With an Inbox, pinned notifications and the history"),
+        ("omarchy", "Omarchy", "History is still kept"),
+    ];
+    let mut first: Option<gtk::CheckButton> = None;
+    for (id, title, desc) in choices {
+        let check = gtk::CheckButton::new();
+        match &first {
+            Some(f) => check.set_group(Some(f)),
+            None => first = Some(check.clone()),
         }
-        widgets::keywords("popups toasts omarchy nyx notification center who shows receives");
+        check.set_active((id == "nyx") == nyx);
+        check.set_valign(gtk::Align::Center);
+        check.connect_toggled(move |c| {
+            if !c.is_active() {
+                return;
+            }
+            let arg = if id == "nyx" { "--use-nyx-popups" } else { "--use-omarchy-popups" };
+            window::toast("Switching who shows notifications…");
+            run(&["nyx-notification-center", arg], || {
+                window::toast("Done");
+                window::rebuild("notifications");
+            });
+        });
+        let r = widgets::row(title, desc, None);
+        r.prepend(&check);
+        r.add_css_class("nt-choice");
+        if (id == "nyx") == nyx {
+            r.add_css_class("picked");
+        }
+        let click = gtk::GestureClick::new();
+        let c2 = check.clone();
+        click.connect_released(move |_, _, _, _| c2.set_active(true));
+        r.add_controller(click);
+        r.set_cursor_from_name(Some("pointer"));
+        g.add(&r);
     }
+    widgets::keywords("popups toasts omarchy nyx notification center who shows receives");
     if nyx {
         let (s2, sv, wt, fp, seg) = (state.clone(), save.clone(), with_text.clone(), fill_pops.clone(), text_seg.clone());
         let (r, _) =
@@ -2326,24 +2319,19 @@ pub fn build_notifications(page: &Page) {
         g.add(&r);
         widgets::keywords("privacy preview text popups content");
     }
-    if omarchy {
-        let (bell_on, corner) = (bell_on.clone(), corner.clone());
-        let (r, _) =
-            widgets::switch_row("Bell in the bar", "Unread count; right-click for Do not disturb.", bell_on.get(), move |on| {
-                if on {
-                    run(&["omarchy-plugin-enable", "design-nexus.notification-center", "right"], || {});
-                } else {
-                    run(&["omarchy-plugin-disable", "design-nexus.notification-center"], || {});
-                }
-                bell_on.set(on);
-                corner.queue_draw();
-            });
-        g.add(&r);
-        widgets::keywords("bell bar unread");
-    }
-    if !omarchy && !nyx {
-        g.wrapper.set_visible(false);
-    }
+    let (bell_on, corner) = (bell_on.clone(), corner.clone());
+    let (r, _) =
+        widgets::switch_row("Bell in the bar", "Unread count; right-click for Do not disturb.", bell_on.get(), move |on| {
+            if on {
+                run(&["omarchy-plugin-enable", "design-nexus.notification-center", "right"], || {});
+            } else {
+                run(&["omarchy-plugin-disable", "design-nexus.notification-center"], || {});
+            }
+            bell_on.set(on);
+            corner.queue_draw();
+        });
+    g.add(&r);
+    widgets::keywords("bell bar unread");
     widgets::keywords("notification center popups toasts omarchy inbox bell super n");
 
     let g = page.group("Do not disturb");

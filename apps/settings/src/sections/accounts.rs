@@ -11,7 +11,7 @@ use crate::backend::accounts as acc;
 use crate::backend::passwd::{self, Group, User};
 use crate::dialog::{Field, ask};
 use crate::widgets::{self, Page};
-use crate::{cmd, paths, sketch, theme, window};
+use crate::{cmd, paths, sketch, window};
 use gtk::glib;
 use gtk::prelude::*;
 use std::cell::RefCell;
@@ -89,53 +89,6 @@ pub(crate) fn password_problem(a: &str, b: &str) -> Option<String> {
     } else {
         None
     }
-}
-
-fn change_password(name: &str) {
-    let name = name.to_string();
-    ask(
-        &format!("Change password for {name}"),
-        "",
-        vec![Field::secret("New password"), Field::secret("New password again")],
-        "Change password",
-        None,
-        move |v, _| {
-            if let Some(p) = password_problem(&v[0], &v[1]) {
-                return Some(p);
-            }
-            apply(args(&["set-password", &name]), Some(format!("{}\n", v[0])), "Password changed");
-            None
-        },
-    );
-}
-
-fn add_user_dialog(default_shell: String) {
-    ask(
-        "Add a person",
-        "They get their own home folder.",
-        vec![Field::text("User name"), Field::secret("Password"), Field::secret("Password again")],
-        "Add",
-        Some(("Administrator (can use sudo)", false)),
-        move |v, admin| {
-            let name = v[0].trim();
-            if !passwd::valid_name(name) {
-                return Some("Use lower-case letters, digits, - and _, starting with a letter.".into());
-            }
-            if passwd::users().iter().any(|u| u.name == name) {
-                return Some(format!("There is already a user called {name}."));
-            }
-            if let Some(p) = password_problem(&v[1], &v[2]) {
-                return Some(p);
-            }
-            SELECTED.with(|s| *s.borrow_mut() = name.to_string());
-            apply(
-                args(&["add-user", name, &default_shell, if admin { "1" } else { "0" }]),
-                Some(format!("{}\n", v[1])),
-                "User added",
-            );
-            None
-        },
-    );
 }
 
 // ----- Root helper -----
@@ -340,7 +293,7 @@ fn edit_user(u: &User, is_me: bool) {
             }
             if name != old {
                 steps.push(args(&["rename-user", &old, &name, if move_home { "1" } else { "0" }]));
-                SELECTED.with(|s| *s.borrow_mut() = name.clone());
+                crate::platform::users::select(&name);
             }
             if steps.is_empty() {
                 return None;
@@ -370,66 +323,6 @@ fn rename_group(old: &str) {
 }
 
 // ----- Parts the account and system pages share -----
-
-/// The swatches a picture or a provider can take, without the greys.
-fn bright_swatches() -> Vec<sketch::Rgb> {
-    let all: Vec<sketch::Rgb> = theme::swatches()
-        .into_iter()
-        .filter(|(n, _)| !matches!(n.as_str(), "graphite" | "grey" | "gray" | "slate" | "silver"))
-        .map(|(_, hex)| crate::fangraph::rgb(&hex))
-        .collect();
-    if all.is_empty() { vec![sketch::pal().accent] } else { all }
-}
-
-/// A swatch picked by `key`, the same one every time.
-pub(crate) fn swatch_for(key: &str) -> sketch::Rgb {
-    let s = bright_swatches();
-    let n = key.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
-    s[n as usize % s.len()]
-}
-
-fn initials(name: &str) -> String {
-    let words: Vec<&str> =
-        name.split(|c: char| c.is_whitespace() || matches!(c, '-' | '_' | '.')).filter(|w| !w.is_empty()).collect();
-    let first = |w: &str| w.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
-    match words.as_slice() {
-        [] => "?".into(),
-        [one] => first(one),
-        [a, .., b] => first(a) + &first(b),
-    }
-}
-
-/// A round picture with someone's initials, in a swatch picked by their name.
-pub(crate) fn avatar(name: &str, size: i32) -> gtk::DrawingArea {
-    let area = gtk::DrawingArea::new();
-    area.set_content_width(size);
-    area.set_content_height(size);
-    area.set_halign(gtk::Align::Center);
-    area.set_valign(gtk::Align::Center);
-    area.add_css_class("acc-avatar");
-    let (key, text) = (name.to_string(), initials(name));
-    area.set_draw_func(move |_, cr, w, h| {
-        let (w, h) = (w as f64, h as f64);
-        let r = w.min(h) / 2.0;
-        cr.arc(w / 2.0, h / 2.0, r, 0.0, std::f64::consts::TAU);
-        sketch::set(cr, swatch_for(&key), 1.0);
-        let _ = cr.fill();
-        cr.select_font_face("sans-serif", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
-        cr.set_font_size(r * if text.chars().count() > 1 { 0.72 } else { 0.86 });
-        if let Ok(ext) = cr.text_extents(&text) {
-            sketch::set(cr, (1.0, 1.0, 1.0), 0.97);
-            cr.move_to(w / 2.0 - ext.width() / 2.0 - ext.x_bearing(), h / 2.0 - ext.height() / 2.0 - ext.y_bearing());
-            let _ = cr.show_text(&text);
-        }
-    });
-    let weak = area.downgrade();
-    theme::subscribe(&area, move || {
-        if let Some(a) = weak.upgrade() {
-            a.queue_draw();
-        }
-    });
-    area
-}
 
 /// A small coloured pill: `kind` is "ok", "warn", "accent", "danger" or "muted".
 pub(crate) fn pill(text: &str, kind: &str) -> gtk::Label {
@@ -709,17 +602,12 @@ pub(crate) fn friendly_when(when: &glib::DateTime, now: &glib::DateTime) -> Stri
 
 // ----- Page -----
 
-thread_local! {
-    /// The person whose card is showing, kept across redraws.
-    static SELECTED: RefCell<String> = const { RefCell::new(String::new()) };
-}
-
 /// What a person's card needs to know about everyone.
-struct People {
-    me: String,
-    users: Vec<User>,
-    groups: Vec<Group>,
-    can_edit: bool,
+pub(crate) struct People {
+    pub me: String,
+    pub users: Vec<User>,
+    pub groups: Vec<Group>,
+    pub can_edit: bool,
     signed_in: Vec<String>,
     last: HashMap<String, String>,
     locked: HashMap<String, Option<bool>>,
@@ -730,21 +618,16 @@ impl People {
         if u.full_name.trim().is_empty() { u.name.clone() } else { u.full_name.clone() }
     }
 
-    fn role(&self, u: &User) -> String {
-        let admin = acc::is_admin(u, &self.groups);
-        let mut role = if self.locked.get(&u.name).copied().flatten() == Some(true) {
-            "Locked · can't sign in".to_string()
-        } else if admin {
-            "Administrator".to_string()
-        } else {
-            "Standard".to_string()
-        };
-        if u.name == self.me {
-            role.push_str(" · you");
-        }
-        role
+    /// Whether they're kept from signing in, where that can be read.
+    pub fn is_locked(&self, name: &str) -> Option<bool> {
+        self.locked.get(name).copied().flatten()
     }
 
+    pub fn person(&self, name: &str) -> Option<&User> {
+        self.users.iter().find(|u| u.name == name)
+    }
+
+    /// "Signed in now", when they last did, or nothing.
     fn when(&self, u: &User) -> String {
         if self.signed_in.contains(&u.name) {
             "Signed in now".into()
@@ -753,7 +636,8 @@ impl People {
         }
     }
 
-    fn default_shell(&self) -> String {
+    /// The shell new accounts start with: yours.
+    pub fn default_shell(&self) -> String {
         let shells = passwd::shells();
         self.users
             .iter()
@@ -764,67 +648,23 @@ impl People {
     }
 }
 
-pub fn build(page: &Page) {
-    let can_edit = require_helper(page, "accounts", "changing users and groups");
-    let me = acc::me();
+pub(crate) fn everyone() -> Rc<People> {
     let users = acc::people();
-    let groups = passwd::groups();
     let locked = users.iter().map(|u| (u.name.clone(), acc::is_locked(&u.name))).collect();
-    let people =
-        Rc::new(People { me: me.clone(), users, groups, can_edit, signed_in: signed_in_now(), last: last_sign_ins(), locked });
+    Rc::new(People {
+        me: acc::me(),
+        users,
+        groups: passwd::groups(),
+        can_edit: acc::helper_installed(),
+        signed_in: signed_in_now(),
+        last: last_sign_ins(),
+        locked,
+    })
+}
 
-    let mut chosen = SELECTED.with(|s| s.borrow().clone());
-    if !people.users.iter().any(|u| u.name == chosen) {
-        chosen = me.clone();
-    }
-
-    // The picture: the chosen person's card.
-    let pv = page.split();
-    let card = roomy(&pv);
-    card.add_css_class("acc-person-preview");
-    let foot = pv.foot("dialog-information-symbolic", "Deleting someone keeps their home folder, so no files are lost.");
-    let foot_actions = widgets::hbox(8);
-    foot_actions.set_valign(gtk::Align::Center);
-    if let Some(line) = foot.parent().and_downcast::<gtk::Box>() {
-        line.add_css_class("acc-foot");
-        line.append(&foot_actions);
-    }
-
-    // The people, with a way to add one.
-    let host = cmd::output(&["hostnamectl", "hostname"]).filter(|h| !h.is_empty()).unwrap_or_else(|| "this computer".into());
-    let g = page.group(&format!("People on {host}"));
-    title_end(&g, &widgets::label(&people.users.len().to_string(), "acc-count"));
-    let rows: Rc<RefCell<Vec<(String, gtk::Box)>>> = Rc::default();
-    let show: Rc<dyn Fn(&str)> = {
-        let (people, card, foot_actions, rows) = (people.clone(), card.clone(), foot_actions.clone(), rows.clone());
-        Rc::new(move |name: &str| {
-            SELECTED.with(|s| *s.borrow_mut() = name.to_string());
-            for (n, r) in rows.borrow().iter() {
-                if n == name {
-                    r.add_css_class("selected");
-                } else {
-                    r.remove_css_class("selected");
-                }
-            }
-            if let Some(u) = people.users.iter().find(|u| u.name == name) {
-                person_card(&card, &foot_actions, &people, u);
-            }
-        })
-    };
-    for u in &people.users {
-        let r = person_row(&people, u);
-        let (name, show) = (u.name.clone(), show.clone());
-        clickable(&r, move || show(&name));
-        rows.borrow_mut().push((u.name.clone(), r.clone()));
-        g.add(&r);
-    }
-    if can_edit {
-        let shell = people.default_shell();
-        g.add(&add_row("Add a person", move || add_user_dialog(shell.clone())));
-        widgets::keywords("new account create add user");
-    }
-    show(&chosen);
-
+/// Settings for everyone on this computer: groups, signing in from elsewhere, sudo.
+pub(crate) fn for_everyone(page: &Page, people: &Rc<People>) {
+    let can_edit = people.can_edit;
     // Settings for everyone, and the rarer tools a level down.
     let g = page.group("For everyone");
     g.add(&password_free_row(can_edit));
@@ -868,94 +708,46 @@ pub fn build(page: &Page) {
     security_rows(&g);
 }
 
-/// A person in the list: their picture, name and role, and when they last signed in.
-fn person_row(people: &People, u: &User) -> gtk::Box {
-    let r = widgets::row(&People::display_name(u), &people.role(u), None);
-    r.add_css_class("acc-person");
-    r.prepend(&avatar(&People::display_name(u), 34));
-    let when = widgets::label(&people.when(u), "row-value");
-    when.set_valign(gtk::Align::Center);
-    r.append(&when);
-    if u.name == people.me {
-        pill_row(&r, "You", "ok");
-        widgets::keywords("passwd login signed in groups you me shell bash zsh fish chsh");
-    }
-    widgets::keywords(&format!("{} user account login admin sudo wheel", u.name));
-    r
-}
-
-/// The chosen person's card, what they can do, and how they sign in.
-fn person_card(card: &gtk::Box, foot_actions: &gtk::Box, people: &People, u: &User) {
-    clear(card);
-    clear(foot_actions);
+/// More about a person for their page: their account's facts with a way to change them,
+/// the groups behind what they can do, and how they sign in.
+pub(crate) fn person_details(pane: &gtk::Box, people: &People, u: &User) {
     let is_me = u.name == people.me;
     let name = People::display_name(u);
-    let admin = acc::is_admin(u, &people.groups);
-    let locked = people.locked.get(&u.name).copied().flatten();
-
-    // Who they are.
-    let top = widgets::hbox(18);
-    top.add_css_class("preview-card");
-    top.add_css_class("acc-card");
-    top.append(&avatar(&name, 72));
-    let text = widgets::vbox(10);
-    text.set_hexpand(true);
-    let line = widgets::hbox(8);
-    let title = widgets::label(&name, "acc-card-name");
-    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    line.append(&title);
-    if locked == Some(true) {
-        line.append(&pill("Locked", "muted"));
-    } else if admin {
-        line.append(&pill("Administrator", "ok"));
-    } else {
-        line.append(&pill("Standard", "accent"));
+    let locked = people.is_locked(&u.name);
+    let card = widgets::hbox(12);
+    card.add_css_class("preview-card");
+    let mut items = vec![("User name", u.name.clone()), ("Shell", u.shell.rsplit('/').next().unwrap_or(&u.shell).to_string())];
+    match people.when(u) {
+        w if w.is_empty() => {}
+        w if w == "Signed in now" => items.push(("Signed in", "Now".into())),
+        w => items.push(("Last signed in", w)),
     }
-    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    spacer.set_hexpand(true);
-    line.append(&spacer);
+    let (facts, _) = facts(&items);
+    facts.set_hexpand(true);
+    card.append(&facts);
     if people.can_edit {
-        let edit = widgets::labeled_button("document-edit-symbolic", "Edit");
-        edit.add_css_class("acc-small");
-        edit.set_tooltip_text(Some(if is_me { "Your full name and shell" } else { "Name, user name and shell" }));
+        let edit = widgets::icon_button(
+            "document-edit-symbolic",
+            if is_me { "Change your full name and shell" } else { "Change their name, user name and shell" },
+        );
+        edit.set_valign(gtk::Align::Center);
         let user = u.clone();
         edit.connect_clicked(move |_| edit_user(&user, is_me));
-        line.append(&edit);
-        let pw = widgets::labeled_button("dialog-password-symbolic", if is_me { "Change password" } else { "Set a password" });
-        pw.add_css_class("acc-small");
-        pw.set_tooltip_text(Some(if is_me {
-            "The password you sign in and use sudo with"
-        } else {
-            "Set a new password for them"
-        }));
-        let n = u.name.clone();
-        pw.connect_clicked(move |_| change_password(&n));
-        line.append(&pw);
+        card.append(&edit);
     }
-    text.append(&line);
-    let mut items = vec![
-        ("User name", u.name.clone()),
-        ("Home folder", u.home.clone()),
-        ("Shell", u.shell.rsplit('/').next().unwrap_or(&u.shell).to_string()),
-    ];
-    let when = people.when(u);
-    if !when.is_empty() {
-        items.push((
-            if when == "Signed in now" { "Signed in" } else { "Last signed in" },
-            if when == "Signed in now" { "Now".into() } else { when },
-        ));
-    }
-    text.append(&facts(&items).0);
-    top.append(&text);
-    card.append(&top);
+    pane.append(&card);
+    let card = pane;
 
     // What they can do, as the groups behind each ability.
     let first = name.split_whitespace().next().unwrap_or(&name).to_string();
-    let abilities: Vec<_> =
-        ABILITIES.iter().filter_map(|a| people.groups.iter().find(|g| g.name == a.0).map(|g| (a, g))).collect();
+    let abilities: Vec<_> = ABILITIES
+        .iter()
+        .filter(|a| a.0 != "wheel")
+        .filter_map(|a| people.groups.iter().find(|g| g.name == a.0).map(|g| (a, g)))
+        .collect();
     if !abilities.is_empty() {
         card.append(&subhead(
-            &if is_me { "What you can do".to_string() } else { format!("What {first} can do") },
+            &if is_me { "What you can use".to_string() } else { format!("What {first} can use") },
             &if is_me {
                 "Each switch adds you to the group behind it.".to_string()
             } else {
@@ -1024,44 +816,30 @@ fn person_card(card: &gtk::Box, foot_actions: &gtk::Box, people: &People, u: &Us
         box_.append(&col);
     }
     card.append(&box_);
+}
 
-    // Lock and delete, at the foot, for other people.
-    if people.can_edit && !is_me {
-        // Whether another user is locked can only be read as root, so offer
-        // both actions when it isn't known.
-        let actions: &[bool] = match locked {
-            Some(true) => &[false],
-            Some(false) => &[true],
-            None => &[true, false],
-        };
-        for &lock_it in actions {
-            let n = u.name.clone();
-            let b = widgets::labeled_button(
-                if lock_it { "system-lock-screen-symbolic" } else { "changes-allow-symbolic" },
-                if lock_it { "Lock" } else { "Unlock" },
-            );
-            b.set_tooltip_text(Some(if lock_it { "Stop them signing in; their files stay" } else { "Let them sign in again" }));
-            b.add_css_class("acc-small");
-            b.connect_clicked(move |b| {
-                b.set_sensitive(false);
-                apply(
-                    args(&[if lock_it { "lock-user" } else { "unlock-user" }, &n]),
-                    None,
-                    if lock_it { "Account locked" } else { "Account unlocked" },
-                );
-            });
-            foot_actions.append(&b);
-        }
+/// Keeping someone from signing in, and letting them again. Whether they're kept out can
+/// only be read as root, so both are offered when it isn't known.
+pub(crate) fn lock_buttons(people: &People, u: &User) -> gtk::Box {
+    let line = widgets::hbox(8);
+    let actions: &[bool] = match people.is_locked(&u.name) {
+        Some(true) => &[false],
+        Some(false) => &[true],
+        None => &[true, false],
+    };
+    for &lock_it in actions {
         let n = u.name.clone();
-        let del = widgets::confirm_button("Delete", "Delete them?", move |b| {
+        let b = gtk::Button::with_label(if lock_it { "Lock" } else { "Unlock" });
+        b.set_tooltip_text(Some(if lock_it { "Stop them signing in; their files stay" } else { "Let them sign in again" }));
+        b.set_sensitive(people.can_edit);
+        b.connect_clicked(move |b| {
             b.set_sensitive(false);
-            SELECTED.with(|s| s.borrow_mut().clear());
-            apply(args(&["delete-user", &n, "1"]), None, "User deleted");
+            let command = if lock_it { "lock-user" } else { "unlock-user" };
+            run_admin(&[command, &n], None, if lock_it { "Account locked" } else { "Account unlocked" }, "accounts");
         });
-        del.add_css_class("acc-danger-text");
-        del.add_css_class("acc-small");
-        foot_actions.append(&del);
+        line.append(&b);
     }
+    line
 }
 
 /// An icon and a word on a soft pill ("Password", "Fingerprint").

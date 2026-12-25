@@ -37,6 +37,8 @@ const USAGE: &str = "Usage: nyx-settings [--section ID] [--volume raise|lower|+N
   --ext list|install ID|URL [PATH]|update [ID]|enable ID|disable ID|remove ID  manage device extensions\n\
   --update [--check]  update Settings and its extensions (--check only reports)\n\
   --theme-sync   (internal) re-apply the icon theme you chose and tell extensions; run by the theme-set hook\n\
+  --daily-updates (internal) look for updates; run by the settings-updates timer\n\
+  --away-idle    (internal) turn the screen off and sleep when idle; run by the settings-away-idle service\n\
   --kbd-idle     (internal) turn the keyboard backlight off when idle; run by the settings-kbd-idle service\n\
   --remove-old-panels [--dry-run]  remove the settings panels this app replaces (backed up first)\n\
   --install-helper  (run with sudo) install the root helper that system changes (users, firewall, time, services, printers) need\n\
@@ -119,6 +121,24 @@ fn main() -> glib::ExitCode {
     }
     if args.iter().any(|a| a == "--kbd-idle") {
         return match backend::kbdidle::run_daemon() {
+            Ok(()) => glib::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("nyx-settings: {e:#}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--daily-updates") {
+        return match backend::upgrades::daily() {
+            Ok(()) => glib::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("nyx-settings: {e:#}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--away-idle") {
+        return match backend::awayidle::run_daemon() {
             Ok(()) => glib::ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("nyx-settings: {e:#}");

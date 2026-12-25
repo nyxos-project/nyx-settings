@@ -817,42 +817,59 @@ fn weather(content: &gtk::Box) {
 
 /// Dictation a level down; returns what to show beside its row ("On", "Not installed").
 fn dictation(content: &gtk::Box) -> Option<String> {
-    if crate::platform::PLATFORM == crate::platform::Platform::NyxOS {
-        return voice_dictation(content);
+    // Omarchy's dictation shortcut runs the engine chosen here; Nyx Voice has its own.
+    let omarchy = omarchy_dictation(content);
+    let voice = voice_dictation(content);
+    omarchy.or(voice)
+}
+
+/// The engines Omarchy's dictation can use: (id, name, program).
+const ENGINES: &[(&str, &str, &str)] =
+    &[("voxtype", "VoxType", "voxtype"), ("hex", "Hex", "hex"), ("superwhisper", "Superwhisper", "superwhisper")];
+
+fn omarchy_dictation(content: &gtk::Box) -> Option<String> {
+    let engines: Vec<_> = ENGINES.iter().filter(|(id, _, _)| cmd::present(&format!("omarchy-install-dictation-{id}"))).collect();
+    if engines.is_empty() {
+        return None;
     }
-    // Omarchy's dictation (VoxType); the install script's name changed in Omarchy 4.5.
-    let install = ["omarchy-install-dictation-voxtype", "omarchy-voxtype-install"].into_iter().find(|s| cmd::present(s))?;
-    let card = more_card(content, "");
-    let on = cmd::present("voxtype");
-    let controls = widgets::hbox(8);
-    if on {
-        for (script, label) in [("omarchy-voxtype-config", "Settings"), ("omarchy-voxtype-model", "Voice model")] {
-            if cmd::present(script) {
-                let b = gtk::Button::with_label(label);
-                b.connect_clicked(move |_| cmd::spawn(&[script]));
-                controls.append(&b);
+    let chosen = std::fs::read_to_string(crate::paths::omarchy_config().join("defaults/dictation"))
+        .map(|t| t.trim().to_string())
+        .unwrap_or_default();
+    let card = more_card(content, "Omarchy dictation");
+    for &&(id, name, program) in &engines {
+        let here = cmd::present(program);
+        let used = here && chosen == id;
+        let controls = widgets::hbox(8);
+        if id == "voxtype" && here {
+            for (script, label) in [("omarchy-voxtype-config", "Settings"), ("omarchy-voxtype-model", "Voice model")] {
+                if cmd::present(script) {
+                    let b = gtk::Button::with_label(label);
+                    b.connect_clicked(move |_| cmd::spawn(&[script]));
+                    controls.append(&b);
+                }
             }
         }
-        if cmd::present("omarchy-voxtype-remove") {
-            let b = gtk::Button::with_label("Remove…");
-            b.connect_clicked(|_| terminal("omarchy-voxtype-remove"));
+        if !used {
+            // Installing it also makes it the one the shortcut runs.
+            let b = gtk::Button::with_label(if here { "Use" } else { "Install…" });
+            b.connect_clicked(move |_| cmd::spawn(&["omarchy-default-dictation", id]));
             controls.append(&b);
         }
-    } else {
-        let b = gtk::Button::with_label("Install…");
-        b.connect_clicked(move |_| terminal(install));
-        controls.append(&b);
+        if here {
+            let b = gtk::Button::with_label("Remove…");
+            b.connect_clicked(move |_| terminal(&format!("omarchy-remove-dictation-{id}")));
+            controls.append(&b);
+        }
+        let line = match (used, here) {
+            (true, _) => "In use. Type by talking, in any app.",
+            (false, true) => "Installed. Type by talking, in any app.",
+            (false, false) => "Type by talking, in any app.",
+        };
+        card.append(&tiled(widgets::row(name, line, Some(controls.upcast_ref())), "audio-input-microphone-symbolic"));
+        widgets::keywords("voxtype hex superwhisper dictation voice speech to text whisper microphone typing");
     }
-    card.append(&tiled(
-        widgets::row(
-            "Speech to text",
-            if on { "Installed. Type by talking, in any app." } else { "Type by talking, in any app. Runs on this computer." },
-            Some(controls.upcast_ref()),
-        ),
-        "audio-input-microphone-symbolic",
-    ));
-    widgets::keywords("voxtype dictation voice speech whisper microphone typing");
-    Some(if on { "On".into() } else { "Not installed".into() })
+    let used = engines.iter().find(|(id, _, program)| chosen == *id && cmd::present(program));
+    Some(used.map_or("Not installed".to_string(), |(_, name, _)| name.to_string()))
 }
 
 /// `~/.config/nyx-voice/config.toml`, Nyx Voice's settings.
@@ -890,19 +907,17 @@ fn set_voice_dictation(key: &str, value: toml::Value) {
     }
 }
 
-/// NyxOS: dictation is Nyx Voice's.
+/// Nyx Voice's dictation.
 fn voice_dictation(content: &gtk::Box) -> Option<String> {
     if !cmd::present("nyx-voice") {
         return None;
     }
-    let card = more_card(content, "");
-    card.append(
-        &widgets::info_row(
-            "Talk to type",
-            "Hold F9 or Right Alt and speak, or press Super+Ctrl+X to start and stop. Runs on this computer.",
-        )
-        .0,
-    );
+    let card = more_card(content, "Nyx Voice");
+    card.append(&widgets::row(
+        "Talk to type",
+        "Give <tt>nyx-voice dictate toggle</tt> a key under Shortcuts, then press it to start and stop. Runs on this computer.",
+        None,
+    ));
     // The speech model comes once, on request (about 650 MB).
     let (model, model_button) =
         widgets::button_row("Speech model", "Dictation needs it: about 650 MB, downloaded once.", "Download", |b| {
@@ -911,7 +926,7 @@ fn voice_dictation(content: &gtk::Box) -> Option<String> {
             let b = b.clone();
             cmd::run_async(&["nyx-voice", "models", "fetch", "asr"], move |r| match r {
                 Ok(_) => {
-                    window::toast("The speech model is ready: hold F9 and speak");
+                    window::toast("The speech model is ready");
                     if let Some(row) = b.parent() {
                         row.set_visible(false);
                     }
@@ -964,23 +979,7 @@ fn voice_dictation(content: &gtk::Box) -> Option<String> {
 
 // ----- Tools -----
 
-/// Coding agents Omarchy knows, as (id, name).
-const AGENTS: &[(&str, &str)] = &[
-    ("claude", "Claude Code"),
-    ("codex", "Codex"),
-    ("opencode", "OpenCode"),
-    ("pi", "Pi"),
-    ("omp", "Oh My Pi"),
-    ("ori", "Ori"),
-    ("grok", "Grok"),
-    ("agy", "Antigravity"),
-    ("copilot", "GitHub Copilot"),
-    ("crush", "Crush"),
-    ("cursor-agent", "Cursor CLI"),
-    ("muse", "Muse Code"),
-    ("hermes", "Hermes"),
-    ("openclaw", "OpenClaw"),
-];
+use super::apps::AGENTS;
 
 /// Helpers and fixes a level down; returns whether there was anything to show.
 fn tools(content: &gtk::Box) -> bool {
@@ -1153,7 +1152,7 @@ pub fn build(page: &Page) {
     let shots = cmd::present("omarchy-capture-screenshot");
     let recs = cmd::present("omarchy-capture-screenrecording");
     if !shots && !recs {
-        // NyxOS: Nyx Capture does both, with settings of its own.
+        // Nyx Capture does both, with settings of its own.
         if cmd::present("nyx-capture") {
             capture_preview(&page.split());
             let g = page.group("Screenshots and recording");

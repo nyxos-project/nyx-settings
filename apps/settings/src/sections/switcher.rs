@@ -1,4 +1,4 @@
-//! Switcher: Nyx Switcher's settings (`~/.config/nyx/switcher.toml` over NyxOS's
+//! Switcher: Nyx Switcher's settings (`~/.config/nyx/switcher.toml` over its
 //! defaults). The switcher reads them each
 //! time it opens; a changed key is bound in Hyprland by `nyx-switcher --integrate`,
 //! which refuses a key another binding uses (its message is shown).
@@ -14,7 +14,7 @@ use gtk::{gio, glib};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// What the switcher uses: NyxOS's defaults and an administrator's under the user's file.
+/// What the switcher uses: the defaults and an administrator's under the user's file.
 fn read() -> toml::Table {
     nyx_config::Layers::standard().merged("switcher").unwrap_or_default()
 }

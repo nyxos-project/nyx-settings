@@ -32,7 +32,7 @@ pub fn build(page: &Page) {
 
     connections(page);
     way_out(page);
-    crate::platform::firewall_group(page);
+    ufw_group(page);
     more(page);
 
     let speed_card = speed_card();
@@ -472,18 +472,14 @@ fn clickable(row: &gtk::Box, f: impl Fn() + 'static) {
 
 fn way_out(page: &Page) {
     let g = page.group("Connection");
-    // On NyxOS the VPN and Tailscale are Network › VPN's.
-    let own_vpn_tab = crate::platform::PLATFORM == crate::platform::Platform::NyxOS;
-    if !own_vpn_tab {
-        vpn_row(&g);
-    }
+    vpn_row(&g);
     dns(&g);
-    if cmd::present("tailscale") && !own_vpn_tab {
+    if cmd::present("tailscale") {
         tailscale(&g);
     }
 }
 
-/// Tailscale's switch in a group of its own (Network › VPN on NyxOS).
+/// Tailscale's switch in a group of its own (Network › VPN).
 pub fn tailscale_group(page: &Page) {
     if cmd::present("tailscale") {
         let g = page.group("Tailscale");
@@ -547,7 +543,9 @@ fn vpn_row(g: &widgets::Group) {
             window::rebuild("network");
         });
     });
-    sw.set_tooltip_text(Some("The Control Center's VPN tile does the same"));
+    if cmd::present("nyx-control-center") {
+        sw.set_tooltip_text(Some("The Control Center's VPN tile does the same"));
+    }
     widgets::keywords("vpn nordvpn nord privacy wireguard openvpn tunnel connect");
     g.add(&tiled(r, "changes-prevent-symbolic"));
 }
@@ -566,10 +564,7 @@ fn dns(g: &widgets::Group) {
         ("Custom", "Your own servers"),
     ]);
     // Your own servers, shown once that's the choice.
-    let nyxos = crate::platform::PLATFORM == crate::platform::Platform::NyxOS;
-    let in_use = if current == "Custom" && nyxos {
-        networkmanager_dns_servers().unwrap_or_default()
-    } else if current == "Custom" {
+    let in_use = if current == "Custom" {
         custom_servers(&std::fs::read_to_string("/etc/systemd/resolved.conf").unwrap_or_default())
     } else {
         String::new()
@@ -602,8 +597,7 @@ fn dns(g: &widgets::Group) {
     );
     widgets::keywords("resolver nameserver dns custom");
     custom.set_visible(current == "Custom");
-    let desc = if nyxos { "" } else { "Asks for your password" };
-    let (r, _) = widgets::choice_row("DNS", desc, options, &current, {
+    let (r, _) = widgets::choice_row("DNS", "", options, &current, {
         let (current, custom) = (current.clone(), custom.clone());
         move |p| {
             if p == current {
@@ -630,26 +624,12 @@ fn dns(g: &widgets::Group) {
     g.add(&custom);
 }
 
-/// Match nyx-platform's choice: active Wi-Fi or Ethernet, then the first saved profile.
-fn networkmanager_dns_servers() -> Option<String> {
-    let connections = cmd::output(&["nmcli", "-e", "no", "-g", "UUID,TYPE,DEVICE", "connection", "show"])?;
-    let profiles = connections.lines().filter_map(|line| {
-        let mut fields = line.splitn(3, ':');
-        let (uuid, kind, device) = (fields.next()?, fields.next()?, fields.next()?);
-        matches!(kind, "802-11-wireless" | "802-3-ethernet").then_some((uuid, device))
-    });
-    let (uuid, _) = profiles.clone().find(|(_, device)| !device.is_empty()).or_else(|| profiles.into_iter().next())?;
-    let servers = cmd::output(&["nmcli", "-e", "no", "-g", "ipv4.dns,ipv6.dns", "connection", "show", "uuid", uuid])?;
-    Some(servers.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" "))
-}
-
 /// The DNS= line of resolved.conf.
 fn custom_servers(text: &str) -> String {
     text.lines().find_map(|l| l.trim().strip_prefix("DNS=")).map(|v| v.trim().to_string()).unwrap_or_default()
 }
 
 fn with_stdin(args: &[&str], text: &str) -> Result<(), String> {
-    let args = nyx_platform::resolve(args);
     let (program, rest) = args.split_first().ok_or("empty command")?;
     let mut child = Command::new(program)
         .args(rest)
@@ -710,17 +690,14 @@ fn more(page: &Page) {
     let (r, _) = widgets::nav_row(
         Some("changes-prevent-symbolic"),
         "VPN services",
-        "Add one, sign in, and pick the Control Center's.",
+        "Add one, sign in, and pick the one the switch connects.",
         &if count == 0 { String::new() } else { count.to_string() },
-        crate::sections::vpn_accounts::subpage,
+        || window::navigate("network-vpn"),
     );
     widgets::keywords(
         "vpn nordvpn expressvpn proton pia private internet access mullvad surfshark windscribe wireguard openvpn add",
     );
-    // NyxOS has a VPN tab for these.
-    if !(crate::platform::PLATFORM == crate::platform::Platform::NyxOS) {
-        g.add(&r);
-    }
+    g.add(&r);
     let tools: Vec<&str> = [
         ("omarchy-network-band", "Wi-Fi band"),
         ("omarchy-network-speedtest", "speed test"),
@@ -767,8 +744,7 @@ fn speed(text: &str) -> Option<f64> {
 }
 
 fn measure(direction: &str) -> Option<f64> {
-    let test = nyx_platform::resolve(&["omarchy-network-speedtest", direction]);
-    let out = Command::new("timeout").arg("8").args(&test).stdin(Stdio::null()).output().ok()?;
+    let out = Command::new("timeout").args(["8", "omarchy-network-speedtest", direction]).stdin(Stdio::null()).output().ok()?;
     speed(&String::from_utf8_lossy(&out.stdout))
 }
 

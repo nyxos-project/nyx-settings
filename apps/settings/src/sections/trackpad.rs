@@ -277,23 +277,15 @@ fn show_follow(st: &Stage) {
     st.follow.set_visible(!together && ["left", "right"].iter().any(|d| set.action(d) == "workspace-follow"));
 }
 
-/// Read the disabled-device marker from the platform that owns the toggle.
+/// Omarchy keeps the name of a device it turned off in a file.
 fn device_switch(g: &crate::widgets::Group, title: &str, desc: &str, script: &'static str, keywords: &str, icon: &str) {
     let kind = script.trim_start_matches("omarchy-toggle-");
-    let nyxos = crate::platform::PLATFORM == crate::platform::Platform::NyxOS;
-    let (state_dir, program) = if nyxos {
-        (".local/state/nyx/toggles", vec!["nyx-platform", script.trim_start_matches("omarchy-")])
-    } else {
-        (".local/state/omarchy/toggles/hypr", vec![script])
-    };
-    let on = !crate::paths::home().join(state_dir).join(format!("{kind}-disabled-name")).exists();
+    let on = !crate::paths::home().join(".local/state/omarchy/toggles/hypr").join(format!("{kind}-disabled-name")).exists();
     let switch = gtk::Switch::new();
     switch.set_active(on);
     switch.connect_active_notify(move |switch| {
         switch.set_sensitive(false);
-        let mut args = program.clone();
-        args.push(if switch.is_active() { "on" } else { "off" });
-        cmd::run_async(&args, move |r| {
+        cmd::run_async(&[script, if switch.is_active() { "on" } else { "off" }], move |r| {
             if let Err(e) = r {
                 window::toast(&format!("{e}"));
             }

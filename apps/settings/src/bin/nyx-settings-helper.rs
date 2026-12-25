@@ -2,7 +2,7 @@
 //! fixed set of changes and nothing else: every argument is checked here, because the
 //! caller is a normal user's program.
 //!
-//!   nyx-settings-helper add-user NAME SHELL ADMIN(0|1)     password on stdin
+//!   nyx-settings-helper add-user NAME SHELL ADMIN(0|1) FULLNAME     password on stdin
 //!   nyx-settings-helper delete-user NAME KEEP_HOME(0|1)
 //!   nyx-settings-helper lock-user NAME | unlock-user NAME
 //!   nyx-settings-helper set-password NAME                  password on stdin
@@ -11,6 +11,7 @@
 //!   nyx-settings-helper rename-user OLD NEW MOVE_HOME(0|1) | set-fullname NAME TEXT
 //!   nyx-settings-helper add-member USER GROUP | remove-member USER GROUP
 //!   nyx-settings-helper firewall enable|disable|rules | allow PORT PROTO | delete N
+//!   nyx-settings-helper firewall-from SUBNET PORT 0|1      let a network reach a port, or stop
 //!   nyx-settings-helper set-timezone ZONE | set-ntp 0|1 | set-time 'YYYY-MM-DD HH:MM:SS'
 //!   nyx-settings-helper enable-locale 'LOCALE CHARSET' | set-locale LOCALE | set-hostname NAME
 //!   nyx-settings-helper logind KEY VALUE | sleep-delay SECONDS
@@ -22,10 +23,23 @@
 //!   nyx-settings-helper mount-remove ID | mount-now DIR | unmount DIR | mkdir-mount DIR
 //!   nyx-settings-helper password-free on|off   no password for disks, mounts and cleanup
 //!   nyx-settings-helper clean-pkg-cache | remove-orphans | vacuum-journal SIZE
+//!   nyx-settings-helper set-keyboard LAYOUT[,LAYOUT]   the console's, the sign-in screen's and the default
+//!   nyx-settings-helper managed-service NAME 0|1       one of backend/managed.rs's, installed when it isn't
+//!   nyx-settings-helper snapshot-delete NUMBER
+//!   nyx-settings-helper splash BOOT LOGIN SYSTEM       THEME:BG,FG,ACCENT,ERROR, or - for SYSTEM's (no THEME:)
+//!   nyx-settings-helper splash-keep                    run by nyx-settings-splash.service
+//!   nyx-settings-helper boot-menu SECONDS              how long Limine's menu waits (0 skips it)
+//!   nyx-settings-helper login-user NAME AUTOLOGIN(0|1)
+//!   nyx-settings-helper batch                          a JSON list of the requests above on stdin
 //!   nyx-settings-helper --version              needs no root; Settings compares it
+//!
+//! Installed again as `nyx-settings-snapshots`, it lists the system's snapshots whatever
+//! it's given. That changes nothing, so its polkit action asks for no password.
 
 #[path = "../backend/helper_version.rs"]
 mod helper_version;
+#[path = "../backend/managed.rs"]
+mod managed;
 #[path = "../backend/mounts.rs"]
 #[allow(dead_code)]
 mod mounts;
@@ -43,7 +57,13 @@ const ADMIN_GROUP: &str = "wheel";
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    match run(&refs) {
+    let lister = std::env::current_exe().is_ok_and(|p| p.file_name().is_some_and(|n| n == "nyx-settings-snapshots"));
+    let result = if lister {
+        exec("/usr/bin/snapper", &["--jsonout", "-c", "root", "list", "--disable-used-space"], None)
+    } else {
+        run(&refs)
+    };
+    match result {
         Ok(out) => print!("{out}"),
         Err(e) => {
             eprintln!("{e}");
@@ -132,16 +152,19 @@ fn set_password(name: &str, pw: &str) -> Result<String> {
 fn run(args: &[&str]) -> Result<String> {
     match args {
         ["--version"] => Ok(format!("{}\n", helper_version::HELPER_VERSION)),
-        ["add-user", name, sh, admin] => {
+        ["add-user", name, sh, admin, full] => {
             if !passwd::valid_name(name) {
                 return Err(format!("“{name}” isn't a valid user name. Use lower-case letters, digits, - and _."));
             }
             if passwd::users().iter().any(|u| u.name == *name) || passwd::groups().iter().any(|g| g.name == *name) {
                 return Err(format!("“{name}” is already taken"));
             }
+            if !valid_fullname(full) {
+                return Err("A full name can't contain : or , or control characters".into());
+            }
             let sh = shell(sh)?;
             let pw = password()?;
-            let mut a = vec!["-m", "-s", sh];
+            let mut a = vec!["-m", "-s", sh, "-c", full];
             if flag(admin)? {
                 a.extend(["-G", ADMIN_GROUP]);
             }
@@ -273,6 +296,16 @@ fn run(args: &[&str]) -> Result<String> {
         ["firewall", "delete", n] if !n.is_empty() && n.len() < 5 && n.chars().all(|c| c.is_ascii_digit()) => {
             exec("/usr/bin/ufw", &["--force", "delete", n], None)
         }
+        ["firewall-from", subnet, port, on @ ("0" | "1")] => {
+            if !valid_subnet(subnet) {
+                return Err(format!("“{subnet}” isn't a network, like 192.168.1.0/24"));
+            }
+            if !valid_port(port) {
+                return Err(format!("“{port}” isn't a port number"));
+            }
+            let rule = ["allow", "from", subnet, "to", "any", "port", port];
+            if *on == "1" { exec("/usr/bin/ufw", &rule, None) } else { exec("/usr/bin/ufw", &[&["delete"], &rule[..]].concat(), None) }
+        }
         ["set-timezone", zone] => {
             if !valid_zone(zone) {
                 return Err(format!("“{zone}” isn't a time zone"));
@@ -374,6 +407,31 @@ fn run(args: &[&str]) -> Result<String> {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             Ok(String::new())
         }
+        ["set-keyboard", layout] => set_keyboard(layout),
+        ["managed-service", name, on] => managed_service(name, flag(on)?),
+        ["snapshot-delete", n] => {
+            if n.len() > 6 || n.parse::<u32>().map_or(true, |n| n == 0) {
+                return Err("not a snapshot number".into());
+            }
+            exec("/usr/bin/snapper", &["-c", "root", "delete", n], None)?;
+            // The boot menu lists snapshots too.
+            if std::path::Path::new("/usr/bin/limine-snapper-sync").exists() {
+                exec("/usr/bin/limine-snapper-sync", &[], None)?;
+            }
+            Ok(String::new())
+        }
+        ["splash", boot, login, system] => splash::set(boot, login, system),
+        ["splash-keep"] => splash::keep(),
+        ["boot-menu", secs] => boot_menu(secs),
+        ["login-user", name, auto] => {
+            human(name)?;
+            let mut a = vec![*name];
+            if flag(auto)? {
+                a.push("--autologin");
+            }
+            exec("/usr/bin/omarchy-system-login", &a, None)
+        }
+        ["batch"] => batch(),
         ["clean-pkg-cache"] => {
             if std::path::Path::new("/usr/bin/paccache").exists() {
                 exec("/usr/bin/paccache", &["-rk1"], None)?;
@@ -403,6 +461,239 @@ fn run(args: &[&str]) -> Result<String> {
     }
 }
 
+/// Requests [`batch`] takes: the ones with no secret on stdin, that Settings collects on
+/// a page and applies together.
+const BATCHED: &[&str] = &[
+    "set-hostname",
+    "set-timezone",
+    "enable-locale",
+    "set-locale",
+    "set-keyboard",
+    "managed-service",
+    "splash",
+    "add-member",
+    "remove-member",
+    "set-fullname",
+];
+
+/// Several requests with one password. It stops at the first that fails and says how
+/// many were done, so Settings can tell what changed and what didn't.
+fn batch() -> Result<String> {
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::Read::take(std::io::stdin(), 64 * 1024), &mut text).map_err(|e| e.to_string())?;
+    let list = parse_batch(&text)?;
+    for (done, request) in list.iter().enumerate() {
+        let refs: Vec<&str> = request.iter().map(String::as_str).collect();
+        run(&refs).map_err(|e| format!("batch-done {done}\n{e}"))?;
+    }
+    Ok(String::new())
+}
+
+/// The batch, refused whole when any of it isn't a request that may be in one.
+fn parse_batch(text: &str) -> Result<Vec<Vec<String>>> {
+    let list: Vec<Vec<String>> = serde_json::from_str(text).map_err(|_| "the batch isn't a list of requests".to_string())?;
+    match list.iter().find(|r| !r.first().is_some_and(|c| BATCHED.contains(&c.as_str()))) {
+        Some(r) => Err(format!("“{}” can't be in a batch", r.first().map(String::as_str).unwrap_or(""))),
+        None => Ok(list),
+    }
+}
+
+/// XKB layout names, comma-separated.
+fn valid_layouts(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.split(',').all(|p| (1..=16).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+}
+
+/// The keyboard layout of the console and the sign-in screen, keeping the model and the
+/// options (`/etc/vconsole.conf`, through localectl).
+fn set_keyboard(layouts: &str) -> Result<String> {
+    if !valid_layouts(layouts) {
+        return Err(format!("“{layouts}” isn't a keyboard layout"));
+    }
+    let text = std::fs::read_to_string("/etc/vconsole.conf").unwrap_or_default();
+    let get = |key: &str| {
+        text.lines()
+            .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('='))
+            .map(|v| v.trim_matches('"').to_string())
+            .unwrap_or_default()
+    };
+    // A variant belongs to the layout it was chosen with, so it goes.
+    exec("/usr/bin/localectl", &["set-x11-keymap", layouts, &get("XKBMODEL"), "", &get("XKBOPTIONS")], None)
+}
+
+/// Turn one of [`managed::SERVICES`] on (installing its package first) or off.
+fn managed_service(name: &str, on: bool) -> Result<String> {
+    let s = managed::service(name).ok_or_else(|| format!("“{name}” isn't a service Settings turns on and off"))?;
+    let installed = Command::new("/usr/bin/pacman").args(["-T", s.package]).output().is_ok_and(|o| o.status.success());
+    if on && !installed {
+        exec("/usr/bin/pacman", &["-S", "--needed", "--noconfirm", "--", s.package], None)
+            .map_err(|e| format!("{} couldn't be installed. Update the system first, then try again. {e}", s.package))?;
+    }
+    let ctl = |verbs: &[&str], units: &[&str]| exec("/usr/bin/systemctl", &[verbs, units].concat(), None);
+    match (s.how, on) {
+        (managed::How::Units, true) => ctl(&["enable", "--now"], s.units)?,
+        (managed::How::Units, false) if installed => {
+            let there: Vec<&str> = s.units.iter().chain(s.also).copied().collect();
+            ctl(&["disable", "--now"], &there)?
+        }
+        (managed::How::Mask, true) => ctl(&["unmask"], s.units)?,
+        (managed::How::Mask, false) => ctl(&["mask", "--now"], s.units)?,
+        // Its own files only: what it installed stays, for when it's back.
+        (managed::How::Package(_), false) if installed => {
+            exec("/usr/bin/pacman", &["-R", "--noconfirm", "--", s.package], None)?
+        }
+        _ => String::new(),
+    };
+    if let Some(port) = s.port
+        && std::path::Path::new("/usr/bin/ufw").exists()
+    {
+        let (open, close) = (["allow", port], ["delete", "allow", port]);
+        exec("/usr/bin/ufw", if on { &open[..] } else { &close[..] }, None)?;
+    }
+    Ok(String::new())
+}
+
+const LIMINE_CONF: &str = "/boot/limine.conf";
+
+/// How long Limine's menu waits before it starts Omarchy.
+fn boot_menu(secs: &str) -> Result<String> {
+    let n: u32 = secs.parse().ok().filter(|n| *n <= 60).ok_or("expected up to 60 seconds")?;
+    let old = std::fs::read_to_string(LIMINE_CONF).map_err(|_| "Limine's settings weren't found".to_string())?;
+    replace_file(LIMINE_CONF, &with_timeout(&old, n))?;
+    // Only root reads /boot, so the page reads it from here.
+    let _ = std::fs::create_dir_all("/etc/nyx-settings");
+    let _ = std::fs::write("/etc/nyx-settings/boot-menu", format!("{n}\n"));
+    Ok(String::new())
+}
+
+/// limine.conf with `timeout:` set, before the first entry when it wasn't there.
+fn with_timeout(old: &str, secs: u32) -> String {
+    let line = format!("timeout: {secs}");
+    let is = |l: &str| l.trim_start().to_ascii_lowercase().starts_with("timeout:");
+    if old.lines().any(is) {
+        return old.lines().map(|l| if is(l) { line.as_str() } else { l }).collect::<Vec<_>>().join("\n") + "\n";
+    }
+    format!("{line}\n{old}")
+}
+
+/// Write `path` through a file beside it, so nothing reads half of it.
+fn replace_file(path: &str, text: &str) -> Result<()> {
+    let tmp = format!("{path}.nyx-new");
+    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("{path} couldn't be written: {e}")
+    })
+}
+
+/// The boot and sign-in screens' own colours. Omarchy writes both from the desktop theme
+/// each time it changes, so a small system unit puts the chosen ones back.
+mod splash {
+    use super::{Result, exec, replace_file};
+
+    const DIR: &str = "/etc/nyx-settings";
+    pub const CONF: &str = "/etc/nyx-settings/splash.conf";
+    const LOGIN: &str = "/var/lib/omarchy/login/colors";
+    /// What this last wrote to [`LOGIN`], to tell its own writes from Omarchy's.
+    const WROTE: &str = "/etc/nyx-settings/splash.wrote";
+    const WRITER: &str = "/usr/bin/omarchy-theme-set-splash-colors";
+    const PATH_UNIT: &str = "/etc/systemd/system/nyx-settings-splash.path";
+    const SERVICE: &str = "/etc/systemd/system/nyx-settings-splash.service";
+
+    /// `1a1b26,c0caf5,a8cd76,f7768e`: background, text, accent, error.
+    pub fn colours(s: &str) -> Option<[String; 4]> {
+        let v: Vec<String> = s.split(',').map(str::to_string).collect();
+        let hex = |c: &String| c.len() == 6 && c.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if v.iter().all(hex) { v.try_into().ok() } else { None }
+    }
+
+    /// A screen's own theme, `tokyo-night:1a1b26,c0caf5,a8cd76,f7768e`: its colours.
+    pub fn choice(s: &str) -> Option<[String; 4]> {
+        let (id, c) = s.rsplit_once(':')?;
+        let named = (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b));
+        if named { colours(c) } else { None }
+    }
+
+    /// The colours file as Omarchy writes it.
+    pub fn file(c: &[String; 4]) -> String {
+        format!("background=#{}\nforeground=#{}\naccent=#{}\nerror=#{}\n", c[0], c[1], c[2], c[3])
+    }
+
+    /// The colours in such a file.
+    pub fn read(text: &str) -> Option<[String; 4]> {
+        let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix("=#")).unwrap_or("");
+        colours(&[get("background"), get("foreground"), get("accent"), get("error")].join(","))
+    }
+
+    /// Write both screens: Omarchy's own writer does the boot screen's (and the sign-in
+    /// screen's with it), then the sign-in screen gets its own.
+    fn write(boot: &[String; 4], login: &[String; 4]) -> Result<()> {
+        exec(WRITER, &[&boot[0], &boot[1], &boot[2], &boot[3]], None)?;
+        if boot != login {
+            replace_file(LOGIN, &file(login))?;
+        }
+        replace_file(WROTE, &file(login))
+    }
+
+    pub fn set(boot: &str, login: &str, system: &str) -> Result<String> {
+        let one = |s: &str| match s {
+            "-" => Ok(None),
+            s => choice(s).map(Some).ok_or_else(|| "expected a theme and its four colours".to_string()),
+        };
+        let (b, l) = (one(boot)?, one(login)?);
+        let system = colours(system).ok_or("expected the theme's four colours")?;
+        if b.is_none() && l.is_none() {
+            let _ = exec("/usr/bin/systemctl", &["disable", "--now", "nyx-settings-splash.path"], None);
+            for f in [CONF, WROTE, PATH_UNIT, SERVICE] {
+                let _ = std::fs::remove_file(f);
+            }
+            exec("/usr/bin/systemctl", &["daemon-reload"], None)?;
+            exec(WRITER, &[&system[0], &system[1], &system[2], &system[3]], None)?;
+            return Ok(String::new());
+        }
+        std::fs::create_dir_all(DIR).map_err(|e| e.to_string())?;
+        replace_file(CONF, &format!("boot={boot}\nlogin={login}\n"))?;
+        write(b.as_ref().unwrap_or(&system), l.as_ref().unwrap_or(&system))?;
+        let units = [
+            (
+                PATH_UNIT,
+                format!(
+                    "# Written by Settings, with a boot or sign-in theme of its own.\n[Unit]\n\
+                     Description=Keep the boot and sign-in themes chosen in Settings\n\n[Path]\n\
+                     PathChanged={LOGIN}\n\n[Install]\nWantedBy=multi-user.target\n"
+                ),
+            ),
+            (
+                SERVICE,
+                "# Written by Settings, with a boot or sign-in theme of its own.\n[Unit]\n\
+                 Description=Put back the boot and sign-in themes chosen in Settings\n\n[Service]\nType=oneshot\n\
+                 ExecStart=/usr/local/lib/nyx-settings/nyx-settings-helper splash-keep\n"
+                    .to_string(),
+            ),
+        ];
+        for (path, text) in units {
+            std::fs::write(path, text).map_err(|e| e.to_string())?;
+        }
+        exec("/usr/bin/systemctl", &["daemon-reload"], None)?;
+        exec("/usr/bin/systemctl", &["enable", "--now", "nyx-settings-splash.path"], None)
+    }
+
+    /// Omarchy wrote a new theme's colours: keep the chosen ones, and take the new ones
+    /// for a screen that follows the theme.
+    pub fn keep() -> Result<String> {
+        let conf = std::fs::read_to_string(CONF).unwrap_or_default();
+        let get = |k: &str| conf.lines().find_map(|l| l.strip_prefix(k)).and_then(choice);
+        let (boot, login) = (get("boot="), get("login="));
+        let now = std::fs::read_to_string(LOGIN).unwrap_or_default();
+        let ours = std::fs::read_to_string(WROTE).unwrap_or_default();
+        let (Some(theme), false) = (read(&now), boot.is_none() && login.is_none()) else { return Ok(String::new()) };
+        if read(&ours).as_ref() == Some(&theme) {
+            return Ok(String::new());
+        }
+        write(boot.as_ref().unwrap_or(&theme), login.as_ref().unwrap_or(&theme))?;
+        Ok(String::new())
+    }
+}
+
 // ----- Checks for the system changes -----
 
 fn valid_fullname(s: &str) -> bool {
@@ -418,6 +709,14 @@ fn valid_port(s: &str) -> bool {
 }
 
 /// An existing zone file, with only the characters zone names use.
+/// A private IPv4 network in CIDR form.
+fn valid_subnet(s: &str) -> bool {
+    s.split_once('/').is_some_and(|(ip, bits)| {
+        ip.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_private())
+            && bits.parse::<u8>().is_ok_and(|b| (8..=32).contains(&b))
+    })
+}
+
 fn valid_zone(s: &str) -> bool {
     !s.is_empty()
         && s.len() < 64
@@ -742,9 +1041,13 @@ mod tests {
             &[][..],
             &["rm", "-rf"],
             &["add-user", "x"],
+            &["add-user", "sam", "/bin/bash", "0", "a:b"],
             &["delete-user", "root", "0"],
             &["firewall", "allow", "22; ls", "tcp"],
             &["firewall", "delete", "x"],
+            &["firewall-from", "0.0.0.0/0", "12100", "1"],
+            &["firewall-from", "192.168.1.0/24; ls", "12100", "1"],
+            &["firewall-from", "192.168.1.0/24", "x", "1"],
             &["rename-user", "root", "x", "0"],
             &["rename-group", "wheel", "x"],
             &["set-fullname", "root", "a"],
@@ -755,8 +1058,46 @@ mod tests {
             &["lock-user", "a b"],
             &["add-group", "Bad"],
             &["set-shell", "root", "/bin/sh"],
+            &["set-keyboard", "us; ls"],
+            &["set-keyboard", ""],
+            &["managed-service", "greetd", "0"],
+            &["managed-service", "ssh", "yes"],
+            &["snapshot-delete", "0"],
+            &["snapshot-delete", "1-5"],
+            &["splash", "red", "-", "1a1b26,c0caf5,a8cd76,f7768e"],
+            &["splash", "-", "-", "nope"],
+            &["boot-menu", "61"],
+            &["boot-menu", "-1"],
+            &["login-user", "root", "1"],
         ] {
             assert!(run(args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_batch_holds_only_requests_that_may_be_in_one() {
+        assert_eq!(parse_batch(r#"[["set-hostname","hades"],["set-timezone","UTC"]]"#).unwrap().len(), 2);
+        for bad in [r#"[["delete-user","sam","0"]]"#, r#"[["batch"]]"#, r#"[["set-hostname","a"],["add-user"]]"#, "[[]]", "no"] {
+            assert!(parse_batch(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_boot_menus_wait_is_changed_in_place() {
+        assert_eq!(with_timeout("# x\ntimeout: 3\n/Omarchy\n", 0), "# x\ntimeout: 0\n/Omarchy\n");
+        assert_eq!(with_timeout("/Omarchy\n", 5), "timeout: 5\n/Omarchy\n");
+    }
+
+    #[test]
+    fn splash_colours_round_trip() {
+        let c = splash::colours("1a1b26,c0caf5,a8cd76,f7768e").unwrap();
+        assert_eq!(splash::read(&splash::file(&c)), Some(c));
+        assert!(splash::choice("tokyo-night:1a1b26,c0caf5,a8cd76,f7768e").is_some());
+        for bad in ["1a1b26,c0caf5,a8cd76,f7768e", ":1a1b26,c0caf5,a8cd76,f7768e", "a\nb:1a1b26,c0caf5,a8cd76,f7768e"] {
+            assert!(splash::choice(bad).is_none(), "{bad}");
+        }
+        for bad in ["1a1b26,c0caf5,a8cd76", "1A1b26,c0caf5,a8cd76,f7768e", "", "-", "1a1b26,c0caf5,a8cd76,f7768g"] {
+            assert!(splash::colours(bad).is_none(), "{bad}");
         }
     }
 

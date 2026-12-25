@@ -1,64 +1,38 @@
-//! NyxOS's Users page: you (your name and password), the other people on this computer
-//! as a list, and the one picked beside it: what they can do, their password and home
-//! folder, and removing them. Accounts are part of the system configuration (the System
-//! Manager declares them); passwords are set apart and never stored in it.
+//! Users: you (your name and password), the other people on this computer as a list, and
+//! the one picked beside it: what they can do, how they sign in, their password and home
+//! folder, and locking or removing them. Then what holds for everyone.
 
 use super::pending::Pending;
+use super::system::Change;
+use super::widgets::{mark_system, shrinkable, title_line};
 use crate::backend::{accounts as acc, passwd};
 use crate::dialog::{Field, ask};
-use crate::platform::nyxos::{self, mark_system};
-use crate::sections::accounts::password_problem;
+use crate::sections::accounts::{self as old, People, password_problem, run_admin};
 use crate::widgets::{self, Page};
-use crate::{cmd, window};
+use crate::window;
 use gtk::prelude::*;
-use nyx_system_proto::{Change, valid_full_name};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// Run `nyx-system ARGS` with `input` on its stdin (a password never goes on a command
-/// line), then toast `done` or what went wrong and rebuild Users.
-fn with_stdin(args: Vec<String>, input: String, working: &str, done: &'static str) {
-    window::toast(working);
-    cmd::background(
-        move || -> Result<(), String> {
-            use std::io::Write;
-            let mut child = std::process::Command::new("nyx-system")
-                .args(&args)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::piped())
-                .spawn()
-                .map_err(|e| e.to_string())?;
-            if let Some(mut stdin) = child.stdin.take() {
-                stdin.write_all(format!("{input}\n").as_bytes()).map_err(|e| e.to_string())?;
-            }
-            let out = child.wait_with_output().map_err(|e| e.to_string())?;
-            if out.status.success() {
-                return Ok(());
-            }
-            let err = String::from_utf8_lossy(&out.stderr);
-            let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it didn't work");
-            Err(last.trim().trim_start_matches("nyx-system: ").to_string())
-        },
-        move |r| {
-            match r {
-                Ok(()) => window::toast(done),
-                Err(e) => window::toast(&e),
-            }
-            window::rebuild("accounts");
-        },
-    );
+thread_local! {
+    /// The person picked, kept while the page is drawn again.
+    static SELECTED: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-/// Set `user`'s password through the System Manager (yours asks for your own).
-fn set_password(user: String, password: String) {
-    with_stdin(vec!["password".into(), user], password, "Changing the password…", "Password changed");
+/// Show `name` when the page is drawn next.
+pub(crate) fn select(name: &str) {
+    SELECTED.with(|s| *s.borrow_mut() = name.to_string());
+}
+
+/// Up to 100 characters, none that `/etc/passwd` uses.
+fn valid_full_name(s: &str) -> bool {
+    s.len() <= 100 && s.chars().all(|c| !c.is_control() && c != ':' && c != ',')
 }
 
 pub(crate) fn password_dialog(user: String, mine: bool) {
     ask(
         if mine { "Change your password" } else { "Set a password" },
-        if mine { "You're asked for the one you have now." } else { "An administrator's password is asked for." },
+        "An administrator's password is asked for.",
         vec![Field::secret("New password"), Field::secret("New password again")],
         "Change",
         None,
@@ -66,39 +40,36 @@ pub(crate) fn password_dialog(user: String, mine: bool) {
             if let Some(p) = password_problem(&v[0], &v[1]) {
                 return Some(p);
             }
-            set_password(user.clone(), v[0].clone());
+            run_admin(&["set-password", &user], Some(&format!("{}\n", v[0])), "Password changed", "accounts");
             None
         },
     );
 }
 
-fn add_dialog() {
+fn add_dialog(shell: String) {
     ask(
         "Add a person",
-        "They get their own account and home folder. It's added to this computer's configuration, which is rebuilt.",
+        "They get their own account and home folder.",
         vec![Field::text("Full name"), Field::text("Login name"), Field::secret("Password"), Field::secret("Password again")],
         "Add",
         Some(("Administrator (can make system changes)", false)),
-        |v, admin| {
+        move |v, admin| {
             let (full, name) = (v[0].trim().to_string(), v[1].trim().to_string());
             if !valid_full_name(&full) {
                 return Some("A name is up to 100 characters, without : or commas.".into());
             }
-            if !passwd::valid_name(&name) || nyx_system_proto::reserved_user(&name) {
+            if !passwd::valid_name(&name) {
                 return Some("Use lower-case letters, digits, - and _, starting with a letter.".into());
             }
-            if passwd::users().iter().any(|u| u.name == name) {
-                return Some(format!("There is already an account called {name}."));
+            if passwd::users().iter().any(|u| u.name == name) || passwd::groups().iter().any(|g| g.name == name) {
+                return Some(format!("There is already an account or a group called {name}."));
             }
             if let Some(p) = password_problem(&v[2], &v[3]) {
                 return Some(p);
             }
-            let mut args = vec!["person".to_string(), "add".into(), name, full];
-            if admin {
-                args.push("--admin".into());
-            }
-            args.push("--password-stdin".into());
-            with_stdin(args, v[2].clone(), "Adding the account. The system is rebuilt; it takes a minute.", "Account added");
+            select(&name);
+            let args = ["add-user", &name, &shell, if admin { "1" } else { "0" }, &full];
+            run_admin(&args, Some(&format!("{}\n", v[2])), "Account added", "accounts");
             None
         },
     );
@@ -176,8 +147,6 @@ struct Person {
     full_name: String,
     home: String,
     admin: bool,
-    /// Made by NyxOS (Settings can change them), not set in the configuration by hand.
-    managed: bool,
 }
 
 impl Person {
@@ -199,6 +168,7 @@ impl Person {
 struct Detail {
     pane: gtk::Box,
     pending: Rc<Pending>,
+    people: Rc<People>,
     host: String,
     /// The role each person is set to on this page (waiting to be applied, or as is).
     roles: RefCell<std::collections::HashMap<String, bool>>,
@@ -220,10 +190,11 @@ impl Detail {
         let name = widgets::label(&p.title(), "nxu-name");
         name.set_wrap(true);
         text.append(&name);
-        let what = match (is_me, p.managed) {
+        let locked = self.people.is_locked(&p.login) == Some(true);
+        let what = match (is_me, locked) {
             (true, _) => format!("you · {}", p.role()),
-            (false, true) => format!("{} account", p.role()),
-            (false, false) => format!("{} · set in this computer's configuration", p.role()),
+            (false, true) => "locked, can't sign in".to_string(),
+            (false, false) => format!("{} account", p.role()),
         };
         let line = widgets::label(&format!("{} · {what} · {}", p.login, p.home), "nxu-line");
         line.set_wrap(true);
@@ -264,7 +235,8 @@ impl Detail {
         for c in [&standard.0, &administrator.0] {
             choices.append(c);
         }
-        let can_change = p.managed;
+        // You can't take this from the account you're signed in with.
+        let can_change = !is_me && self.people.can_edit;
         choices.set_sensitive(can_change);
         if can_change {
             let (me, pending, login, was) = (self.clone(), self.pending.clone(), p.login.clone(), p.admin);
@@ -275,6 +247,9 @@ impl Detail {
                 let role = |a: bool| if a { "Administrator" } else { "Standard" };
                 pending.set_shown(&format!("admin-{login}"), change, role(was), role(now));
             });
+        }
+        if is_me {
+            choices.set_tooltip_text(Some("You can't change this for the account you're signed in with."));
         }
         self.pane.append(&choices);
         for (b, c) in [(&standard.1, &standard.0), (&administrator.1, &administrator.0)] {
@@ -292,11 +267,11 @@ impl Detail {
 
         let card = widgets::vbox(0);
         card.add_css_class("settings-card");
-        if p.managed || is_me {
+        {
             let login = p.login.clone();
             let (r, _) = widgets::button_row(
                 "Password",
-                if is_me { "You're asked for the one you have now." } else { "An administrator's password is asked for." },
+                "An administrator's password is asked for.",
                 if is_me { "Change…" } else { "Set a new one…" },
                 move |_| password_dialog(login.clone(), is_me),
             );
@@ -327,10 +302,22 @@ impl Detail {
             &format!("{} · stays if the account is removed", p.home),
             None,
         ));
+        if !is_me && let Some(u) = self.people.person(&p.login) {
+            let r = widgets::icon_row(
+                "system-lock-screen-symbolic",
+                "Signing in",
+                if locked { "Kept from signing in" } else { "Lock the account to stop it for a while" },
+                Some(old::lock_buttons(&self.people, u).upcast_ref()),
+            );
+            card.append(&r);
+        }
         widgets::mark_first_rows(card.upcast_ref());
         self.pane.append(&card);
+        if let Some(u) = self.people.person(&p.login) {
+            old::person_details(&self.pane, &self.people, u);
+        }
 
-        if p.managed && !is_me {
+        if !is_me {
             let rm = widgets::hbox(12);
             rm.add_css_class("settings-card");
             rm.add_css_class("nxu-remove");
@@ -351,23 +338,13 @@ impl Detail {
             let remove =
                 widgets::confirm_button("Remove…", &format!("Remove {login}'s account? Their home folder stays."), move |b| {
                     b.set_sensitive(false);
-                    nyxos::apply(vec![Change::RemovePerson { name: login.clone() }], "Account removed", |_| {
-                        window::rebuild("accounts")
-                    });
+                    select("");
+                    run_admin(&["delete-user", &login, "1"], None, "Account removed", "accounts");
                 });
             remove.add_css_class("destructive-action");
             remove.set_valign(gtk::Align::Center);
             rm.append(&remove);
             self.pane.append(&rm);
-        } else if !p.managed {
-            let text = if is_me {
-                format!("Your account is set in {host}'s configuration, so what you can do is changed there, not here.")
-            } else {
-                format!("{first}'s account is set in {host}'s configuration by hand, so it's changed there, not here.")
-            };
-            let note = widgets::label(&text, "nxu-note");
-            note.set_wrap(true);
-            self.pane.append(&note);
         }
     }
 }
@@ -398,19 +375,18 @@ fn choice(icon: &str, title: &str, desc: &str, group: Option<&gtk::CheckButton>)
 }
 
 pub fn build(page: &Page) {
-    let s = nyxos::settings();
-    let me = acc::me();
-    let groups = passwd::groups();
+    let everyone = old::everyone();
+    let me = everyone.me.clone();
     let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
         .map(|h| h.trim().to_string())
         .ok()
         .filter(|h| !h.is_empty())
         .unwrap_or_else(|| "this computer".into());
-    let people: Vec<Person> = acc::people()
-        .into_iter()
+    let people: Vec<Person> = everyone
+        .users
+        .iter()
         .map(|u| Person {
-            admin: s.people.get(&u.name).map(|p| p.admin).unwrap_or_else(|| acc::is_admin(&u, &groups)),
-            managed: s.people.contains_key(&u.name),
+            admin: acc::is_admin(u, &everyone.groups),
             login: u.name.clone(),
             full_name: u.full_name.clone(),
             home: u.home.clone(),
@@ -421,7 +397,6 @@ pub fn build(page: &Page) {
         full_name: String::new(),
         home: std::env::var("HOME").unwrap_or_default(),
         admin: false,
-        managed: false,
     });
     let others: Vec<Person> = people.iter().filter(|p| p.login != me).cloned().collect();
     let pending = Pending::new("accounts");
@@ -429,9 +404,16 @@ pub fn build(page: &Page) {
     // The picture: the person picked, or you when there's nobody else.
     let pv = page.split();
     let holder = widgets::vbox(14);
-    pv.add(&nyxos::shrinkable(&holder));
-    let detail = Rc::new(Detail { pane: holder, pending: pending.clone(), host: host.clone(), roles: RefCell::default() });
-    let picked = others.first().cloned().unwrap_or_else(|| mine.clone());
+    pv.add(&shrinkable(&holder));
+    let detail = Rc::new(Detail {
+        pane: holder,
+        pending: pending.clone(),
+        people: everyone.clone(),
+        host: host.clone(),
+        roles: RefCell::default(),
+    });
+    let chosen = SELECTED.with(|s| s.borrow().clone());
+    let picked = people.iter().find(|p| p.login == chosen).or(others.first()).cloned().unwrap_or_else(|| mine.clone());
     detail.show(&picked);
 
     // People: you first, then everyone else, each opening on the right; adding someone.
@@ -449,6 +431,7 @@ pub fn build(page: &Page) {
                 other.remove_css_class("picked");
             }
             row.add_css_class("picked");
+            select(&person.login);
             detail.show(&person);
         });
         if picked.login == me {
@@ -459,11 +442,8 @@ pub fn build(page: &Page) {
         g.add(&r);
     }
     for person in &others {
-        let desc = if person.managed {
-            format!("{} · {}", person.login, person.role())
-        } else {
-            format!("{} · set in this computer's configuration", person.login)
-        };
+        let role = if everyone.is_locked(&person.login) == Some(true) { "Locked" } else { person.role() };
+        let desc = format!("{} · {role}", person.login);
         let rows2 = rows.clone();
         let (detail, person2) = (detail.clone(), person.clone());
         let row_slot: Rc<RefCell<Option<gtk::Box>>> = Rc::default();
@@ -475,19 +455,14 @@ pub fn build(page: &Page) {
             if let Some(row) = slot.borrow().as_ref() {
                 row.add_css_class("picked");
             }
+            select(&person2.login);
             detail.show(&person2);
         });
         *row_slot.borrow_mut() = Some(r.clone());
         r.prepend(&avatar(&person.full_name, &person.login, 34));
         r.add_css_class("nxu-person");
-        if !person.managed
-            && let Some(chevron) = nyxos::descendant(&r, "chevron").and_downcast::<gtk::Image>()
-        {
-            chevron.set_icon_name(Some("changes-prevent-symbolic"));
-            chevron.set_tooltip_text(Some("Set in this computer's configuration"));
-        }
         if person.admin
-            && let Some(title) = nyxos::title_line(&r)
+            && let Some(title) = title_line(&r)
         {
             let shield = gtk::Image::from_icon_name("security-high-symbolic");
             shield.add_css_class("nxu-shield");
@@ -503,7 +478,8 @@ pub fn build(page: &Page) {
     }
     let add = gtk::Button::with_label("Add");
     add.add_css_class("accent");
-    add.connect_clicked(|_| add_dialog());
+    let shell = everyone.default_shell();
+    add.connect_clicked(move |_| add_dialog(shell.clone()));
     g.add(&widgets::row("Add someone", &format!("Someone else who uses {host}"), Some(add.upcast_ref())));
     widgets::keywords("add user new account person family");
 
@@ -525,9 +501,7 @@ pub fn build(page: &Page) {
     widgets::keywords("name full name me profile");
     g.add(&r);
     let mine_login = me.clone();
-    let (r, _) = widgets::button_row("Password", "", "Change", move |_| {
-        password_dialog(mine_login.clone(), true)
-    });
+    let (r, _) = widgets::button_row("Password", "", "Change", move |_| password_dialog(mine_login.clone(), true));
     widgets::keywords("password passwd change");
     g.add(&r);
 
@@ -535,6 +509,8 @@ pub fn build(page: &Page) {
     widgets::keywords("sign in security face fingerprint keys ssh");
     g.add(&r);
 
-    pv.foot(nyxos::layers_icon(), &format!("Each change is built into {host} with your password; it takes a minute or two."));
+    old::for_everyone(page, &everyone);
+
+    pv.foot("dialog-information-symbolic", "Removing someone keeps their home folder, so no files are lost.");
     pending.place(page);
 }

@@ -1074,9 +1074,7 @@ pub fn build(page: &Page) {
         switch_opts.push((switch.clone(), format!("Custom: {switch}")));
     }
     let mut caps_opts = widgets::opts(CAPS);
-    if crate::platform::PLATFORM == crate::platform::Platform::Omarchy || rest == OMARCHY_CAPS.0 {
-        caps_opts.insert(0, (OMARCHY_CAPS.0.into(), OMARCHY_CAPS.1.into()));
-    }
+    caps_opts.insert(0, (OMARCHY_CAPS.0.into(), OMARCHY_CAPS.1.into()));
     if !caps_opts.iter().any(|(id, _)| *id == rest) {
         caps_opts.push((rest.clone(), format!("Custom: {rest}")));
     }

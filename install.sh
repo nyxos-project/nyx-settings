@@ -11,7 +11,7 @@
 #   --list     list the apps and exit
 set -euo pipefail
 
-REPO="design-nexus/nyx-settings"
+REPO="nyxos-project/nyx-settings"
 asroot() { if [[ -t 0 ]]; then sudo "$@"; else pkexec "$@"; fi; }
 ALL=(settings)
 (($#)) || set -- settings

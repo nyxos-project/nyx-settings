@@ -2,4 +2,4 @@
 //! the helper's commands or behaviour change, so Settings offers to update the
 //! installed copy; a rebuild with no change to the helper leaves it alone.
 
-pub const HELPER_VERSION: u32 = 1;
+pub const HELPER_VERSION: u32 = 2;

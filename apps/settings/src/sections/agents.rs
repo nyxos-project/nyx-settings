@@ -94,15 +94,22 @@ fn default_folder(t: &toml::Table) -> String {
     nyx_core::paths::pretty(&path)
 }
 
-/// The agents `nyx agent list` prints, one `command<TAB>name` per line.
+/// The coding agents Omarchy knows, by the id Nyx Agents has for each: the ones here, or all.
 fn agent_list(all: bool) -> Vec<(String, String)> {
-    let args: &[&str] = if all { &["nyx", "agent", "list", "--all"] } else { &["nyx", "agent", "list"] };
-    cmd::output(args)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| l.split_once('\t'))
-        .map(|(c, n)| (c.to_string(), n.to_string()))
+    super::apps::AGENTS
+        .iter()
+        .filter(|(command, _)| *command != "local" && (all || cmd::present(command)))
+        .map(|(command, name)| (harness(command).to_string(), name.to_string()))
         .collect()
+}
+
+/// Nyx Agents' id for an agent's command.
+fn harness(command: &str) -> &str {
+    match command {
+        "agy" => "antigravity",
+        "cursor-agent" => "cursor",
+        c => c,
+    }
 }
 
 pub fn build(page: &Page) {
@@ -158,12 +165,8 @@ pub fn build(page: &Page) {
     }
 
     let g = page.group("Agents on this computer");
-    g.note("Found on PATH and in mise installs. Shims are never run.");
+    g.note("Install more on Software → Install apps.");
     let all = agent_list(true);
-    let all = if all.is_empty() { installed.clone() } else { all };
-    if all.is_empty() {
-        g.add(&widgets::row("No agents found", "Install one from the Store", None));
-    }
     for (command, name) in &all {
         let here = installed.iter().any(|(c, _)| c == command);
         let state = gtk::Label::new(Some(if here { "Installed" } else { "Not installed" }));
@@ -223,4 +226,17 @@ fn preview(page: &Page, manager: bool, installed: usize) {
     let quota = if on.is_empty() { "None checked".to_string() } else { format!("{} on", on.join(" · ")) };
     card.append(&crate::kit::rich_row("Quotas in AI Hub", &quota, "", None).0);
     pv.add(&card);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agents_go_by_nyx_agents_ids() {
+        assert_eq!(harness("agy"), "antigravity");
+        assert_eq!(harness("cursor-agent"), "cursor");
+        assert_eq!(harness("claude"), "claude");
+        assert!(agent_list(true).len() > 20);
+    }
 }

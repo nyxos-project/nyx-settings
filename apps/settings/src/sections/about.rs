@@ -131,9 +131,7 @@ fn display() -> (Option<Display>, usize) {
 
 /// The system's name and version: Omarchy's own, or the distribution's.
 fn system() -> (String, String) {
-    if crate::platform::PLATFORM == crate::platform::Platform::Omarchy
-        && let Some(v) = cmd::output(&["omarchy-version"])
-    {
+    if let Some(v) = cmd::output(&["omarchy-version"]) {
         return ("Omarchy".into(), v.trim().to_string());
     }
     let text = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
@@ -432,7 +430,7 @@ fn computer_preview(page: &Page) {
 fn this_computer(page: &Page) {
     let g = page.group("This computer");
     let host = cmd::output(&["hostnamectl", "hostname"]).unwrap_or_else(sysinfo::hostname);
-    let editable = crate::platform::PLATFORM == crate::platform::Platform::Omarchy && crate::platform::system_ready();
+    let editable = crate::platform::system_ready();
     if editable {
         let (r, e) = widgets::entry_row("Name", "Shown on the network and to other devices.", &host, "name", {
             let host = host.clone();
@@ -453,58 +451,6 @@ fn this_computer(page: &Page) {
         g.add(&r);
     }
     widgets::keywords("hostname computer name network");
-}
-
-/// NyxOS: the mockup's list first (the versions, resetting what changed, exporting);
-/// the rest follows under More.
-fn mockup_list(page: &Page) {
-    let s = read_specs();
-    let g = page.group("");
-    let (r, _) = widgets::info_row(&s.system.0, &s.system.1);
-    g.add(&r);
-    let (r, _) = widgets::info_row("Kernel", &s.kernel);
-    g.add(&r);
-    if !s.hyprland.is_empty() {
-        let (r, _) = widgets::info_row("Hyprland", &s.hyprland);
-        g.add(&r);
-    }
-    widgets::keywords("version kernel linux hyprland nyxos");
-    let c = std::rc::Rc::new(read_changes());
-    let reset = gtk::Button::with_label("Reset");
-    reset.set_sensitive(c.total > 0 || !c.others.is_empty());
-    reset.connect_clicked(move |_| {
-        let c = c.clone();
-        widgets::subpage("Your changes", 560, move |p| {
-            changes_page(p, &c);
-            widgets::forget_rows(&p.body);
-        });
-    });
-    g.add(&widgets::row("Reset changed options", "", Some(reset.upcast_ref())));
-    widgets::keywords("reset defaults changed modified");
-    let export_button = gtk::Button::with_label("Export");
-    export_button.set_tooltip_text(Some("Save a backup file to keep or to bring to another computer"));
-    export_button.connect_clicked(|_| export());
-    g.add(&widgets::row("Export settings", "", Some(export_button.upcast_ref())));
-    widgets::keywords("export backup save copy transfer");
-
-    // The rest of what About has: the name, the generation, importing.
-    let g = page.group("More");
-    let host = cmd::output(&["hostnamectl", "hostname"]).unwrap_or_else(sysinfo::hostname);
-    let (r, _) = widgets::nav_row(None, "Computer name", "", &host, || window::navigate("region"));
-    widgets::keywords("hostname computer name network");
-    g.add(&r);
-    if let Some(current) = crate::platform::nyxos::generations().into_iter().find(|x| x.current) {
-        let (r, _) = widgets::nav_row(None, "Generation", "Updates and going back", &current.number.to_string(), || {
-            window::navigate("updates")
-        });
-        widgets::keywords("update upgrade rollback generation version nixos");
-        g.add(&r);
-    }
-    let load = gtk::Button::with_label("Import");
-    load.set_tooltip_text(Some("Replace these settings with a backup's. Settings restarts to use them."));
-    load.connect_clicked(|_| import());
-    g.add(&widgets::row("Import settings", "", Some(load.upcast_ref())));
-    widgets::keywords("import restore load backup");
 }
 
 // ---------- Versions ----------
@@ -676,23 +622,14 @@ fn read_changes() -> Changes {
 }
 
 /// Everything changed here, by page, with a way to see it and to undo it.
-/// Whose defaults a reset goes back to.
-fn defaults_name() -> &'static str {
-    match crate::platform::PLATFORM {
-        crate::platform::Platform::NyxOS => "NyxOS's defaults",
-        crate::platform::Platform::Omarchy => "Omarchy's defaults",
-    }
-}
-
 fn changes_page(page: &Page, c: &Changes) {
     let g = page.group("");
     g.note(&match (c.total, c.others.is_empty()) {
-        (0, true) => format!("Nothing changed yet: everything uses your own config files and {}.", defaults_name()),
+        (0, true) => "Nothing changed yet: everything uses your own config files and Omarchy's defaults.".to_string(),
         (0, false) => "What Settings manages for you, by page.".to_string(),
         (n, _) => format!(
-            "{n} option{} changed here. Reset hands them back to your own config or {}.",
-            if n == 1 { "" } else { "s" },
-            defaults_name()
+            "{n} option{} changed here. Reset hands them back to your own config or Omarchy's defaults.",
+            if n == 1 { "" } else { "s" }
         ),
     });
     let close = |b: &gtk::Button| {
@@ -725,7 +662,7 @@ fn changes_page(page: &Page, c: &Changes) {
                 }
             });
             crate::backend::store::flush();
-            window::toast(&format!("Back to your own config and {}", defaults_name()));
+            window::toast("Back to your own config and Omarchy's defaults");
             r2.set_visible(false);
             // Its page shows the old values until redrawn.
             if let Some(id) = window::section_id(&sec) {
@@ -750,11 +687,7 @@ fn changes_page(page: &Page, c: &Changes) {
 /// Export everything to a file, or bring a backup in.
 fn export() {
     use crate::backend::backup;
-    let filename = match crate::platform::PLATFORM {
-        crate::platform::Platform::NyxOS => "nyx-settings.json",
-        crate::platform::Platform::Omarchy => "omarchy-settings.json",
-    };
-    let dialog = gtk::FileDialog::builder().title("Export settings").initial_name(filename).modal(true).build();
+    let dialog = gtk::FileDialog::builder().title("Export settings").initial_name("omarchy-settings.json").modal(true).build();
     dialog.save(window::window().as_ref(), gtk::gio::Cancellable::NONE, |res| {
         let Ok(file) = res else { return };
         let Some(path) = file.path() else { return };
@@ -874,14 +807,9 @@ fn restored() {
 
 pub fn build(page: &Page) {
     computer_preview(page);
-    if crate::platform::PLATFORM == crate::platform::Platform::NyxOS {
-        mockup_list(page);
-        settings_group(page);
-        return;
-    }
     this_computer(page);
     settings_group(page);
-    crate::platform::about(page);
+    crate::platform::home::about(page);
     your_settings(page);
 }
 

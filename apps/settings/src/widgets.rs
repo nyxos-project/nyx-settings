@@ -202,10 +202,11 @@ impl Page {
         Preview { pane, top, foot: RefCell::default(), filled: Cell::default() }
     }
     /// "Back" at the top of the controls: the page opened from a row in another page.
-    pub fn back_to(&self, back: impl Fn() + 'static) {
+    pub fn back_to(&self, back: impl Fn() + 'static) -> gtk::Button {
         let b = back_button();
         b.connect_clicked(move |_| back());
         self.holder().prepend(&b);
+        b
     }
 
     /// A titled group whose rows share one card, split by hairlines.
@@ -968,7 +969,7 @@ pub fn subpage(title: &str, width: i32, build: impl FnOnce(&Page)) -> gtk::Windo
     dialog
 }
 
-/// The bar at the foot of a page whose changes are applied together (NyxOS's system
+/// The bar at the foot of a page whose changes are applied together (system
 /// pages): how many are waiting, Discard and Apply.
 pub struct ChangesBar {
     pub root: gtk::Box,
@@ -1461,10 +1462,7 @@ fn reset_button(key: &str, on_reset: impl Fn() + 'static) -> gtk::Button {
     let b = gtk::Button::from_icon_name("edit-undo-symbolic");
     b.add_css_class("reset-button");
     b.add_css_class("flat");
-    b.set_tooltip_text(Some(match crate::platform::PLATFORM {
-        crate::platform::Platform::NyxOS => "Reset — use the value from your own config or NyxOS's default",
-        crate::platform::Platform::Omarchy => "Reset — use the value from your own config or Omarchy's default",
-    }));
+    b.set_tooltip_text(Some("Reset — use the value from your own config or Omarchy's default"));
     show_reset(&b, store::is_managed(key));
     b.set_valign(gtk::Align::Center);
     let k = key.to_string();

@@ -1,6 +1,6 @@
 //! Bar (Nyx Bar): its size, the status icons as one pill or separate, the clock (date
 //! style, 12/24-hour, seconds, the calendar's layout) and the workspaces' look, beside
-//! the bar drawn at its real size from its real layout. Read through every layer (NyxOS's
+//! the bar drawn at its real size from its real layout. Read through every layer (its
 //! defaults, then the user's file); written into `~/.config/nyx/bar.toml` with
 //! `toml_edit`, keeping the layout and comments the bar wrote there. The bar follows the
 //! file as it changes.
@@ -812,12 +812,9 @@ pub fn build(page: &Page) {
     );
     widgets::keywords("arrange order move left center right section divider pill other plugins reset items");
     g.add(&r);
-    // Plugins sits with the arrangement, as the mockup has it (on NyxOS it's a drill-in).
-    if crate::platform::parent_tab("plugins") == Some("nyx-bar") {
-        let (r, _) = widgets::nav_row(None, "Plugins", "Install and arrange modules", "", || window::navigate("plugins"));
-        widgets::keywords("plugins modules install weather");
-        g.add(&r);
-    }
+    let (r, _) = widgets::nav_row(None, "Plugins", "Install and arrange modules", "", || window::navigate("plugins"));
+    widgets::keywords("plugins modules install weather");
+    g.add(&r);
 }
 
 /// The arrangement editor, one level down.
@@ -837,8 +834,8 @@ fn arrangement(page: &Page, user_sets_layout: bool) {
         b.add_css_class("destructive-action");
         let g = page.group("");
         g.add(&widgets::row(
-            "Reset to NyxOS's arrangement",
-            "Puts every item back where NyxOS places it. Size, clock and workspaces stay as they are.",
+            "Reset the arrangement",
+            "Puts every item back where Nyx Bar places it. Size, clock and workspaces stay as they are.",
             Some(b.upcast_ref()),
         ));
     }

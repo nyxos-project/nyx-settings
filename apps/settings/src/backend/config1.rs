@@ -21,11 +21,6 @@ fn proxy() -> Result<gio::DBusProxy> {
     .context("Could not connect to Config1")
 }
 
-pub fn available() -> bool {
-    let Ok(p) = proxy() else { return false };
-    p.name_owner().is_some()
-}
-
 fn call_string(method: &str, params: Option<&glib::Variant>) -> Result<String> {
     let p = proxy()?;
     if p.name_owner().is_none() {

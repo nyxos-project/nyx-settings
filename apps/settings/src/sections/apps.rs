@@ -2,7 +2,6 @@
 //! right a map from every kind of file to the app it opens in. Clicking a kind lists the
 //! apps that can open it.
 
-use crate::platform::{PLATFORM, Platform};
 use crate::sections::accounts::{Link, Links, head, linked, roomy};
 use crate::widgets::{self, Page};
 use crate::{cmd, window};
@@ -142,7 +141,7 @@ fn tone(title: &str) -> Option<&'static str> {
         "Images" => "app-tone-orange",
         "Video" => "app-tone-red",
         "PDF" => "app-tone-grey",
-        "Default agent" | "Coding agent" => "app-tone-sky",
+        "Coding agent" => "app-tone-sky",
         _ => return None,
     })
 }
@@ -157,11 +156,26 @@ fn default_row(
     choices: &[(&str, &str, &str)], // (id, label, command that must exist)
 ) -> gtk::Box {
     let current = cmd::output(&[setter]).unwrap_or_default().trim().to_string();
-    let shown: Vec<&(&str, &str, &str)> = choices.iter().filter(|(id, _, bin)| installed(bin) || *id == current).collect();
+    let here = |bin: &str, id: &str| if bin.is_empty() { id.ends_with(".desktop") } else { installed(bin) };
+    let shown: Vec<&(&str, &str, &str)> =
+        choices.iter().filter(|(id, _, bin)| here(bin, id) || *id == current || *bin == current).collect();
+    // The setters answer with the program, which isn't always the name they take (Zed).
+    let current = shown
+        .iter()
+        .find(|(id, _, bin)| *id == current || (!bin.is_empty() && *bin == current))
+        .map_or(current, |(id, _, _)| id.to_string());
     let options: Vec<(String, String)> = shown.iter().map(|(id, label, _)| (id.to_string(), label.to_string())).collect();
     let faces: Vec<Option<gio::Icon>> = shown.iter().map(|(id, _, bin)| icons.find(bin).or_else(|| icons.find(id))).collect();
+    let names = options.clone();
     app_row(icon, title, desc, options, &current, &faces, move |id| {
-        let label = id.clone();
+        let label = names.iter().find(|(i, _)| *i == id).map_or(id.clone(), |(_, n)| n.clone());
+        if setter == "omarchy-default-terminal" && id.ends_with(".desktop") {
+            match defaults::set_terminal(&id) {
+                Ok(()) => window::toast(&format!("Default set to {label}")),
+                Err(e) => window::toast(&format!("Couldn't set the terminal: {e}")),
+            }
+            return;
+        }
         // An app Omarchy's setter doesn't know is offered by its desktop entry (Browser) and
         // set the XDG way.
         let argv: Vec<&str> =
@@ -180,132 +194,80 @@ fn category(title: &str) -> Option<&'static Category> {
     CATEGORIES.iter().find(|c| c.title == title)
 }
 
-/// The browser, email and files apps.
-fn everyday(g: &widgets::Group, icons: &Icons) {
-    match PLATFORM {
-        Platform::Omarchy => g.add(&default_row(
-            icons,
-            "web-browser-symbolic",
-            "Web browser",
-            "Links from every app",
-            "omarchy-default-browser",
-            &[
-                ("chromium", "Chromium", "chromium"),
-                ("chrome", "Google Chrome", "google-chrome-stable"),
-                ("brave", "Brave", "brave"),
-                ("brave-origin", "Brave Origin", "brave-origin"),
-                ("edge", "Microsoft Edge", "microsoft-edge-stable"),
-                ("firefox", "Firefox", "firefox"),
-                ("zen", "Zen", "zen-browser"),
-                ("io.github.design_nexus.nyx.Browser.desktop", "Browser", "nyx-browser"),
-            ],
-        )),
-        Platform::NyxOS => match mime_row(&WEB_BROWSER, icons, "web-browser-symbolic", "Links from every app") {
-            Some(r) => g.add(&r),
-            None => g.add(&widgets::icon_row(
-                "web-browser-symbolic",
-                WEB_BROWSER.title,
-                "No browser is installed. Get one in the Store.",
-                None,
-            )),
-        },
-    }
-    widgets::keywords(WEB_BROWSER.keywords);
-    if let Some(r) = category("Email").and_then(|c| mime_row(c, icons, "mail-unread-symbolic", "mailto: links")) {
-        widgets::keywords("email mail mailto");
-        g.add(&r);
-    }
-    if let Some(r) =
-        category("File manager").and_then(|c| mime_row(c, icons, "system-file-manager-symbolic", "Folders from every app"))
-    {
-        widgets::keywords("folders files browse file manager");
-        g.add(&r);
-    }
+/// The browser: the ones Omarchy sets itself, and any other browser that's installed.
+fn browser_row(icons: &Icons) -> gtk::Box {
+    let known = [
+        ("chromium", "Chromium", "chromium"),
+        ("chrome", "Google Chrome", "google-chrome-stable"),
+        ("brave", "Brave", "brave"),
+        ("brave-origin", "Brave Origin", "brave-origin"),
+        ("edge", "Microsoft Edge", "microsoft-edge-stable"),
+        ("firefox", "Firefox", "firefox"),
+        ("zen", "Zen", "zen-browser"),
+        ("ladybird", "Ladybird", "ladybird"),
+        ("io.github.design_nexus.nyx.Browser.desktop", "Browser", "nyx-browser"),
+    ];
+    let covered: Vec<String> = known
+        .iter()
+        .filter(|(_, _, bin)| installed(bin))
+        .flat_map(|(id, label, bin)| [id.to_string(), label.to_string(), bin.to_string()])
+        .collect();
+    let others: Vec<(String, String)> = defaults::options(&WEB_BROWSER)
+        .0
+        .into_iter()
+        .filter(|(id, name)| {
+            let program = icons.0.iter().find(|(i, _, _)| i == id).map(|(_, exe, _)| exe.as_str()).unwrap_or_default();
+            !covered.iter().any(|c| c == id || c == name || c == program)
+        })
+        .collect();
+    let mut choices: Vec<(&str, &str, &str)> = known.to_vec();
+    choices.extend(others.iter().map(|(id, name)| (id.as_str(), name.as_str(), "")));
+    default_row(icons, "web-browser-symbolic", "Web browser", "", "omarchy-default-browser", &choices)
 }
 
-/// The terminal, the editor and the coding agent.
-fn tools(g: &widgets::Group, icons: &Icons) {
-    match PLATFORM {
-        Platform::Omarchy => {
-            g.add(&default_row(
-                icons,
-                "utilities-terminal-symbolic",
-                "Terminal",
-                TERMINAL_DESC,
-                "omarchy-default-terminal",
-                &[
-                    ("alacritty", "Alacritty", "alacritty"),
-                    ("foot", "foot", "foot"),
-                    ("ghostty", "Ghostty", "ghostty"),
-                    ("kitty", "kitty", "kitty"),
-                ],
-            ));
-            widgets::keywords("terminal console super enter");
-            g.add(&default_row(
-                icons,
-                "accessories-text-editor-symbolic",
-                "Text editor",
-                EDITOR_DESC,
-                "omarchy-default-editor",
-                &[
-                    ("nvim", "Neovim", "nvim"),
-                    ("code", "VS Code", "code"),
-                    ("cursor", "Cursor", "cursor"),
-                    ("zed", "Zed", "zeditor"),
-                    ("sublime_text", "Sublime Text", "subl"),
-                    ("helix", "Helix", "helix"),
-                    ("vim", "Vim", "vim"),
-                    ("emacs", "Emacs", "emacs"),
-                ],
-            ));
-            widgets::keywords("editor text config open");
-            if let Some(r) = omarchy_agent_row(icons) {
-                g.add(&r);
-            }
-        }
-        Platform::NyxOS => {
-            let (options, current) = defaults::terminals();
-            if !options.is_empty() {
-                let names = options.clone();
-                let faces: Vec<_> = options.iter().map(|(id, _)| icons.find(id)).collect();
-                g.add(&app_row("utilities-terminal-symbolic", "Terminal", TERMINAL_DESC, options, &current, &faces, move |id| {
-                    let name = names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default();
-                    match defaults::set_terminal(&id) {
-                        Ok(()) => window::toast(&format!("Terminal set to {name}")),
-                        Err(e) => window::toast(&format!("Couldn't set the terminal: {e}")),
-                    }
-                }));
-                widgets::keywords("terminal console super enter");
-            }
-            let (options, current) = defaults::editors();
-            if !options.is_empty() {
-                let names = options.clone();
-                let faces: Vec<_> = options.iter().map(|(id, _)| icons.find(id)).collect();
-                g.add(&app_row(
-                    "accessories-text-editor-symbolic",
-                    "Text editor",
-                    EDITOR_DESC,
-                    options,
-                    &current,
-                    &faces,
-                    move |id| {
-                        let name = names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default();
-                        match defaults::set_editor(&id) {
-                            Ok(()) => window::toast(&format!("Text editor set to {name}; new terminals use it")),
-                            Err(e) => window::toast(&format!("Couldn't set the editor: {e}")),
-                        }
-                    },
-                ));
-                widgets::keywords("editor text config open");
-            }
-            if let Some(r) = nyxos_agent_row(icons) {
-                g.add(&r);
-            }
-        }
-    }
+/// The terminal: the ones Omarchy sets itself, and any other that's installed.
+fn terminal_row(icons: &Icons) -> gtk::Box {
+    let known = [
+        ("alacritty", "Alacritty", "alacritty"),
+        ("foot", "foot", "foot"),
+        ("ghostty", "Ghostty", "ghostty"),
+        ("kitty", "kitty", "kitty"),
+    ];
+    let others: Vec<(String, String)> = defaults::terminals()
+        .0
+        .into_iter()
+        .filter(|(id, _)| {
+            let id = id.to_lowercase();
+            !known.iter().any(|(name, _, _)| id.contains(name))
+        })
+        .collect();
+    let mut choices: Vec<(&str, &str, &str)> = known.to_vec();
+    choices.extend(others.iter().map(|(id, name)| (id.as_str(), name.as_str(), "")));
+    default_row(icons, "utilities-terminal-symbolic", "Terminal", "", "omarchy-default-terminal", &choices)
 }
 
-/// NyxOS's common apps, in the mockup's order, each with its kind's tooltip.
+fn editor_row(icons: &Icons) -> gtk::Box {
+    default_row(
+        icons,
+        "accessories-text-editor-symbolic",
+        "Text editor",
+        "",
+        "omarchy-default-editor",
+        &[
+            ("plain", "Plain", "plain"),
+            ("nvim", "Neovim", "nvim"),
+            ("code", "VS Code", "code"),
+            ("cursor", "Cursor", "cursor"),
+            ("zed", "Zed", "zeditor"),
+            ("sublime_text", "Sublime Text", "subl"),
+            ("helix", "Helix", "helix"),
+            ("vim", "Vim", "vim"),
+            ("emacs", "Emacs", "emacs"),
+        ],
+    )
+}
+
+/// The common apps, in the mockup's order, each with its kind's tooltip.
 fn common(g: &widgets::Group, icons: &Icons) {
     let kind = |title: &str, name: &str, icon: &str, tip: &str, words: &str| {
         let Some(c) = category(title) else { return };
@@ -315,76 +277,55 @@ fn common(g: &widgets::Group, icons: &Icons) {
             g.add(&r);
         }
     };
-    match mime_row(&WEB_BROWSER, icons, "web-browser-symbolic", "") {
-        Some(r) => {
-            r.set_tooltip_text(Some("Opens links from every app"));
-            g.add(&r);
-        }
-        None => g.add(&widgets::icon_row("web-browser-symbolic", WEB_BROWSER.title, "None installed", None)),
-    }
-    widgets::keywords(WEB_BROWSER.keywords);
+    let row = |r: gtk::Box, tip: &str, words: &str| {
+        r.set_tooltip_text(Some(tip));
+        g.add(&r);
+        widgets::keywords(words);
+    };
+    row(browser_row(icons), "Opens links from every app", WEB_BROWSER.keywords);
     kind("Email", "Mail", "mail-unread-symbolic", "Opens mailto: links", "email mail mailto");
     kind("Calendar", "Calendar", "x-office-calendar-symbolic", "Opens calendar invites", "calendar ics invite");
-    let (options, current) = defaults::terminals();
-    if !options.is_empty() {
-        let names = options.clone();
-        let faces: Vec<_> = options.iter().map(|(id, _)| icons.find(id)).collect();
-        let r = app_row("utilities-terminal-symbolic", "Terminal", "", options, &current, &faces, move |id| {
-            let name = names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default();
-            match defaults::set_terminal(&id) {
-                Ok(()) => window::toast(&format!("Terminal set to {name}")),
-                Err(e) => window::toast(&format!("Couldn't set the terminal: {e}")),
-            }
-        });
-        r.set_tooltip_text(Some(TERMINAL_DESC));
-        g.add(&r);
-        widgets::keywords("terminal console super enter");
-    }
+    row(terminal_row(icons), TERMINAL_DESC, "terminal console super enter");
     kind("File manager", "Files", "system-file-manager-symbolic", "Opens folders from every app", "folders files browse file manager");
-    let (options, current) = defaults::editors();
-    if !options.is_empty() {
-        let names = options.clone();
-        let faces: Vec<_> = options.iter().map(|(id, _)| icons.find(id)).collect();
-        let r = app_row("accessories-text-editor-symbolic", "Text editor", "", options, &current, &faces, move |id| {
-            let name = names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default();
-            match defaults::set_editor(&id) {
-                Ok(()) => window::toast(&format!("Text editor set to {name}; new terminals use it")),
-                Err(e) => window::toast(&format!("Couldn't set the editor: {e}")),
-            }
-        });
-        r.set_tooltip_text(Some(EDITOR_DESC));
-        g.add(&r);
-        widgets::keywords("editor text config open");
-    }
+    row(editor_row(icons), EDITOR_DESC, "editor text config open");
     kind("Music player", "Music", "audio-x-generic-symbolic", "Opens songs", "music audio mp3 player");
     kind("Image viewer", "Images", "image-x-generic-symbolic", "Opens pictures", "images photos pictures viewer");
     kind("Video player", "Video", "video-x-generic-symbolic", "Opens videos", "video movies player");
     kind("PDFs", "PDF", "application-pdf-symbolic", "Opens PDFs", "pdf document viewer");
-    if let Some(r) = nyxos_agent_row(icons) {
+    if let Some(r) = agent_choice(icons) {
         g.add(&r);
     }
 }
 
 const AGENT_DESC: &str = "Super+Shift+Ctrl+A";
 
-/// The coding agents Omarchy's launcher knows: (id, label, command).
-const OMARCHY_AGENTS: &[(&str, &str, &str)] = &[
-    ("claude", "Claude Code", "claude"),
-    ("codex", "Codex", "codex"),
-    ("agy", "Antigravity", "agy"),
-    ("cursor-agent", "Cursor CLI", "cursor-agent"),
-    ("grok", "Grok", "grok"),
-    ("crush", "Crush", "crush"),
-    ("opencode", "OpenCode", "opencode"),
-    ("omp", "Oh My Pi", "omp"),
-    ("pi", "Pi", "pi"),
-    ("copilot", "GitHub Copilot", "copilot"),
+/// The coding agents Omarchy's launcher knows: (id, label), each run by a command of the
+/// same name.
+pub(crate) const AGENTS: &[(&str, &str)] = &[
+    ("claude", "Claude Code"),
+    ("codex", "Codex"),
+    ("opencode", "OpenCode"),
+    ("pi", "Pi"),
+    ("omp", "Oh My Pi"),
+    ("ori", "Ori"),
+    ("grok", "Grok"),
+    ("agy", "Antigravity"),
+    ("copilot", "GitHub Copilot"),
+    ("crush", "Crush"),
+    ("cursor-agent", "Cursor CLI"),
+    ("muse", "Muse Code"),
+    ("kimi", "Kimi"),
+    ("qwen", "Qwen Code"),
+    ("dsh", "DeepSeek Harness"),
+    ("mcode", "MiniMax Code"),
+    ("freebuff", "Freebuff"),
+    ("kilo", "Kilo"),
+    ("devin", "Devin CLI"),
+    ("amp", "Amp"),
+    ("hermes", "Hermes"),
+    ("openclaw", "OpenClaw"),
+    ("local", "Local model"),
 ];
-
-/// The agents a `nyx agent list` prints, one `command<TAB>name` per line.
-fn agent_list(text: &str) -> Vec<(String, String)> {
-    text.lines().filter_map(|l| l.split_once('\t')).map(|(c, n)| (c.to_string(), n.to_string())).collect()
-}
 
 /// A "Coding agent" row: None first, then the installed agents and the current one.
 fn agent_row(
@@ -397,8 +338,7 @@ fn agent_row(
     let current = if current.is_empty() { "none" } else { current };
     let names = options.clone();
     let faces: Vec<_> = options.iter().map(|(id, _)| icons.find(id)).collect();
-    let title = if PLATFORM == Platform::NyxOS { "Default agent" } else { "Coding agent" };
-    let r = app_row("applications-engineering-symbolic", title, AGENT_DESC, options, current, &faces, move |id| {
+    let r = app_row("applications-engineering-symbolic", "Coding agent", AGENT_DESC, options, current, &faces, move |id| {
         let name = names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default();
         match set(&id) {
             Ok(()) if id == "none" => window::toast("No default coding agent"),
@@ -411,52 +351,30 @@ fn agent_row(
     r
 }
 
-/// The default agent in `nyx agent`, which knows each one's command and flags.
-fn nyxos_agent_row(icons: &Icons) -> Option<gtk::Box> {
-    let installed = agent_list(&cmd::output(&["nyx", "agent", "list"])?);
-    let current = cmd::output(&["nyx", "agent", "default"]).unwrap_or_default().trim().to_string();
-    let mut options = installed;
-    if !current.is_empty() && !options.iter().any(|(c, _)| *c == current) {
-        let all = agent_list(&cmd::output(&["nyx", "agent", "list", "--all"]).unwrap_or_default());
-        let name = all.into_iter().find(|(c, _)| *c == current).map(|(_, n)| n).unwrap_or(current.clone());
-        options.push((current.clone(), format!("{name} (not installed)")));
-    }
-    if options.is_empty() {
-        return None;
-    }
-    Some(agent_row(icons, options, &current, |id| {
-        cmd::read(&["nyx", "agent", "default", id]).map(|_| ()).map_err(|e| e.to_string())
-    }))
+/// Where Omarchy's launcher reads the default agent from.
+fn agent_file() -> std::path::PathBuf {
+    crate::paths::omarchy_config().join("defaults/agent")
 }
 
-/// Omarchy's default agent is the file its launcher reads. `omarchy-default-agent` would
-/// also start the agent, so the row writes the file itself.
-fn omarchy_agent_file() -> std::path::PathBuf {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
-    home.join(".config/omarchy/defaults/agent")
-}
-
-fn omarchy_agent_row(icons: &Icons) -> Option<gtk::Box> {
-    let current = std::fs::read_to_string(omarchy_agent_file()).unwrap_or_default().trim().to_string();
-    let options: Vec<(String, String)> = OMARCHY_AGENTS
+fn agent_choice(icons: &Icons) -> Option<gtk::Box> {
+    let current = std::fs::read_to_string(agent_file()).unwrap_or_default().trim().to_string();
+    let options: Vec<(String, String)> = AGENTS
         .iter()
-        .filter(|(id, _, bin)| installed(bin) || *id == current)
-        .map(|(id, label, _)| (id.to_string(), label.to_string()))
+        // The local model opens in Pi.
+        .filter(|(id, _)| installed(if *id == "local" { "pi" } else { id }) || *id == current)
+        .map(|(id, label)| (id.to_string(), label.to_string()))
         .collect();
     if options.is_empty() {
         return None;
     }
     Some(agent_row(icons, options, &current, |id| {
-        let file = omarchy_agent_file();
         if id == "none" {
-            return std::fs::remove_file(&file)
+            return std::fs::remove_file(agent_file())
                 .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
                 .map_err(|e| e.to_string());
         }
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(&file, format!("{id}\n")).map_err(|e| e.to_string())
+        // `--select` makes it the default without opening it.
+        cmd::run(&["omarchy-default-agent", "--select", id]).map(|_| ()).map_err(|e| e.to_string())
     }))
 }
 
@@ -479,15 +397,9 @@ pub fn build(page: &Page) {
     let icons = Icons::load();
     preview(page, &icons);
     let g = page.group("Common apps");
-    match PLATFORM {
-        Platform::Omarchy => {
-            everyday(&g, &icons);
-            tools(&g, &icons);
-        }
-        // The mockup's one list: the browser, mail and calendar, the tools, then what
-        // opens music, pictures, video and PDFs, and the coding agent last.
-        Platform::NyxOS => common(&g, &icons),
-    }
+    // The mockup's one list: the browser, mail and calendar, the tools, then what opens
+    // music, pictures, video and PDFs, and the coding agent last.
+    common(&g, &icons);
 
     let g = page.group("");
     let all: Vec<&'static Category> = CATEGORIES
@@ -518,11 +430,9 @@ pub fn build(page: &Page) {
     );
     widgets::keywords(&format!("files and links xdg mime open with {}", words.join(" ")));
     g.add(&r);
-    if PLATFORM == Platform::NyxOS {
-        let (r, _) = widgets::nav_row(None, "Agents settings", "Notifications & quotas", "", || window::navigate("agents"));
-        widgets::keywords("agents coding notifications quota");
-        g.add(&r);
-    }
+    let (r, _) = widgets::nav_row(None, "Agents settings", "Notifications & quotas", "", || window::navigate("agents"));
+    widgets::keywords("agents coding notifications quota");
+    g.add(&r);
     if installed("nyx-browser") {
         let (r, _) = widgets::nav_row(
             Some("web-browser-symbolic"),

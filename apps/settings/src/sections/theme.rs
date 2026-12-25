@@ -543,9 +543,7 @@ pub fn build(page: &Page) {
 
     preview(page, &st);
     themes_group(page, &st);
-    if crate::platform::PLATFORM == crate::platform::Platform::Omarchy {
-        wallpaper_group(page, &st);
-    }
+    wallpaper_group(page, &st);
     fonts_group(page, &st);
     more_group(page);
     if !omarchy {
@@ -1125,18 +1123,14 @@ fn more_group(page: &Page) {
     );
     g.add(&r);
 
-    let nyxos = crate::platform::PLATFORM == crate::platform::Platform::NyxOS;
     let (r, _) = widgets::nav_row(
         Some("emblem-system-symbolic"),
         "Settings window and defaults",
-        if nyxos { "This window's theme, reset" } else { "Logo, this window's theme, reset" },
+        "Logo, this window's theme, reset",
         "",
-        move || {
-            open(widgets::subpage("Settings window and defaults", 600, move |p| {
-                // On NyxOS the logo is a system setting, under Boot & Sign-in.
-                if !nyxos {
-                    super::themes::logo_group(p);
-                }
+        || {
+            open(widgets::subpage("Settings window and defaults", 600, |p| {
+                super::themes::logo_group(p);
                 settings_window_group(p);
                 let g = p.group("Defaults");
                 super::themes::reset_group(&g);

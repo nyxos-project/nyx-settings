@@ -1,20 +1,21 @@
-//! The bar every NyxOS system page applies its changes with: they're collected as
-//! they're made and built into one new generation through the Nyx System Manager.
-//! It sits at the foot of the page: what's waiting (each change as before → after),
-//! then the build while it runs, then whether it worked and a way back.
+//! The bar the system pages apply their changes with: they're collected as they're made
+//! and applied one after another, with one password. It sits at the foot of the page:
+//! what's waiting (each change as before → after), then the work while it runs, then
+//! whether it worked and a way back.
 
-use crate::platform::nyxos;
+use super::system::{self, Change};
+use super::widgets::{descendant, layers_icon, title_line};
 use crate::widgets::{self, Page};
 use crate::window;
 use gtk::prelude::*;
-use nyx_system_proto::Change;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 thread_local! {
-    /// What the last apply on each page changed, shown once the page is rebuilt with it.
-    static APPLIED: RefCell<HashMap<&'static str, Vec<String>>> = RefCell::default();
+    /// What the last apply on each page changed and what puts it back, shown once the
+    /// page is rebuilt with it.
+    static APPLIED: RefCell<HashMap<&'static str, (Vec<String>, Vec<Change>)>> = RefCell::default();
 }
 
 /// A change waiting: the change itself, and what it was and will be, in words.
@@ -37,10 +38,12 @@ pub struct Pending {
     progress: gtk::ProgressBar,
     back: gtk::Button,
     done: gtk::Button,
-    /// The page's body, whose settings wait while a build runs.
+    /// The page's body, whose settings wait while changes are applied.
     body: RefCell<Option<gtk::Box>>,
     /// Holds the bar under the page, shown while the page is.
     holder: gtk::Box,
+    /// The changes Undo makes.
+    undo: RefCell<Vec<Change>>,
 }
 
 impl Pending {
@@ -50,10 +53,8 @@ impl Pending {
         let bar = widgets::changes_bar();
         bar.root.add_css_class("nxa-bar");
         bar.apply.set_label("Apply…");
-        bar.apply.set_tooltip_text(Some(
-            "Built into a new generation and switched to when the build works; it takes a minute or two. An administrator's password is asked for.",
-        ));
-        // The bar's own icon gives way to a tile that can also show the build running.
+        bar.apply.set_tooltip_text(Some("Makes these changes one after another. An administrator's password is asked for once."));
+        // The bar's own icon gives way to a tile that can also show the work running.
         if let Some(old) = bar.root.first_child() {
             old.set_visible(false);
         }
@@ -61,7 +62,7 @@ impl Pending {
         tile.add_css_class("nxa-tile");
         tile.set_valign(gtk::Align::Center);
         tile.set_hexpand(false);
-        let icon = gtk::Image::from_icon_name(nyxos::layers_icon());
+        let icon = gtk::Image::from_icon_name(layers_icon());
         icon.set_hexpand(true);
         let spinner = gtk::Spinner::new();
         spinner.set_hexpand(true);
@@ -107,6 +108,7 @@ impl Pending {
             done,
             body: RefCell::default(),
             holder: gtk::Box::new(gtk::Orientation::Vertical, 0),
+            undo: RefCell::default(),
         });
         p.holder.add_css_class("nxa-holder");
         p.holder.append(&p.bar.root);
@@ -119,12 +121,20 @@ impl Pending {
         p.bar.discard.connect_clicked(move |_| window::rebuild(section));
         let root = p.bar.root.clone();
         p.done.connect_clicked(move |_| root.set_visible(false));
+        let weak = Rc::downgrade(&p);
         p.back.connect_clicked(move |b| {
+            let Some(p) = weak.upgrade() else { return };
             b.set_sensitive(false);
-            nyxos::rollback(move |_| window::rebuild(section));
+            let b = b.clone();
+            system::apply(p.undo.borrow().clone(), "Back as it was", move |ok| {
+                b.set_sensitive(true);
+                if ok {
+                    window::rebuild(section);
+                }
+            });
         });
-        if let Some(what) = APPLIED.with(|a| a.borrow_mut().remove(section)) {
-            p.show_applied(&what);
+        if let Some((what, undo)) = APPLIED.with(|a| a.borrow_mut().remove(section)) {
+            p.show_applied(&what, undo);
         }
         p
     }
@@ -133,6 +143,10 @@ impl Pending {
     /// stays in view however far the page is scrolled.
     pub fn place(&self, page: &Page) {
         let body = page.body.clone();
+        // Without the root helper there's nothing to apply with: say so, and set it up.
+        if let (false, Some(notice)) = super::system_notice(self.section, "Changing what's on this page") {
+            body.prepend(&notice);
+        }
         *self.body.borrow_mut() = Some(body.clone());
         let (holder, root) = (self.holder.clone(), page.root.clone());
         // Once the page is in the window: under the pages, beside nothing else.
@@ -193,7 +207,7 @@ impl Pending {
         });
         self.bar.root.remove_css_class("failed");
         self.bar.apply.set_label("Apply…");
-        self.icon.set_icon_name(Some(nyxos::layers_icon()));
+        self.icon.set_icon_name(Some(layers_icon()));
         while let Some(chip) = self.chips.first_child() {
             self.chips.remove(&chip);
         }
@@ -203,7 +217,7 @@ impl Pending {
             self.chips.insert(&chip(key, &w.before, &w.after), -1);
         }
         self.chips.set_visible(!c.is_empty());
-        self.bar.apply.set_sensitive(!c.is_empty() && !nyxos::busy());
+        self.bar.apply.set_sensitive(!c.is_empty() && !system::busy());
     }
 
     fn apply(self: &Rc<Self>) {
@@ -214,23 +228,24 @@ impl Pending {
             list.sort_by_key(|(_, w)| w.made);
             list.into_iter().map(|(k, _)| change_name(k)).collect()
         };
-        self.show_building();
+        let undo = system::reversed(&changes, &system::settings());
+        self.show_working();
         let section = self.section;
         let weak = Rc::downgrade(self);
         let root = self.bar.root.clone();
-        nyxos::apply_quiet(changes, move |r| {
+        system::apply_quiet(changes, move |r| {
             let here = root.is_mapped();
             match r {
                 Ok(()) => {
                     if !here {
                         window::toast("System changes applied");
                     }
-                    APPLIED.with(|a| a.borrow_mut().insert(section, what));
+                    APPLIED.with(|a| a.borrow_mut().insert(section, (what, undo)));
                     window::rebuild(section);
                 }
                 Err(why) => {
                     if !here {
-                        window::toast(&format!("The system changes didn't build, so nothing changed. {why}"));
+                        window::toast(&why);
                     }
                     if let Some(p) = weak.upgrade() {
                         p.show_failed(&why);
@@ -240,13 +255,13 @@ impl Pending {
         });
     }
 
-    /// The page's settings wait while a build runs (`on` false), and are back after (`on`).
+    /// The page's settings wait while changes are applied (`on` false), and are back after (`on`).
     fn usable(&self, on: bool) {
         let Some(body) = self.body.borrow().clone() else { return };
         let mut c = body.first_child();
         while let Some(child) = c {
             if child.has_css_class("split-page") {
-                if let Some(controls) = nyxos::descendant(&child, "split-controls") {
+                if let Some(controls) = descendant(&child, "split-controls") {
                     controls.set_sensitive(on);
                 }
             } else if child != self.holder {
@@ -256,15 +271,12 @@ impl Pending {
         }
     }
 
-    fn show_building(&self) {
+    fn show_working(&self) {
         let b = &self.bar;
         b.root.set_visible(true);
         b.root.add_css_class("busy");
-        b.label.set_text(&match nyxos::next_generation() {
-            Some(n) => format!("Building generation {n}"),
-            None => "Building the new system".to_string(),
-        });
-        b.detail.set_text("It's switched to when the build works. Settings here wait until it's done.");
+        b.label.set_text("Applying the changes");
+        b.detail.set_text("Settings here wait until it's done. Installing a package can take a minute.");
         b.detail.set_visible(true);
         for w in [b.discard.upcast_ref::<gtk::Widget>(), b.apply.upcast_ref(), self.chips.upcast_ref(), self.icon.upcast_ref()] {
             w.set_visible(false);
@@ -284,7 +296,7 @@ impl Pending {
         });
     }
 
-    fn end_building(&self) {
+    fn end_work(&self) {
         self.bar.root.remove_css_class("busy");
         self.spinner.stop();
         self.spinner.set_visible(false);
@@ -293,14 +305,14 @@ impl Pending {
         self.usable(true);
     }
 
-    /// It didn't build: nothing changed, and the changes are still waiting.
+    /// It didn't work: how far it got, and the changes are still waiting.
     fn show_failed(&self, why: &str) {
-        self.end_building();
+        self.end_work();
         self.show_waiting();
         let b = &self.bar;
         b.root.add_css_class("failed");
         self.icon.set_icon_name(Some("dialog-warning-symbolic"));
-        b.label.set_text("The build didn't work, so nothing changed");
+        b.label.set_text("The changes weren't all made");
         let why = why.trim().trim_end_matches('.');
         b.detail.set_text(&if why.is_empty() {
             "Your changes are still waiting.".to_string()
@@ -314,18 +326,12 @@ impl Pending {
     }
 
     /// The page was rebuilt after an apply that worked: say so, with a way back.
-    fn show_applied(&self, what: &[String]) {
+    fn show_applied(&self, what: &[String], undo: Vec<Change>) {
         let b = &self.bar;
         b.root.set_visible(true);
         b.root.add_css_class("ok");
         self.icon.set_icon_name(Some("object-select-symbolic"));
-        let host = std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| h.trim().to_string()).unwrap_or_default();
-        let current = nyxos::current_generation();
-        b.label.set_text(&match (&current, host.is_empty()) {
-            (Some(g), false) => format!("Applied. {host} is on generation {}.", g.number),
-            (Some(g), true) => format!("Applied. This computer is on generation {}.", g.number),
-            (None, _) => "Applied.".to_string(),
-        });
+        b.label.set_text("Applied");
         let mut detail = match what {
             [] => String::new(),
             [one] => format!("{one} changed."),
@@ -339,10 +345,11 @@ impl Pending {
         for w in [b.discard.upcast_ref::<gtk::Widget>(), b.apply.upcast_ref(), self.chips.upcast_ref()] {
             w.set_visible(false);
         }
-        if let Some(n) = nyxos::previous_generation() {
-            self.back.set_child(Some(&labelled_icon("document-open-recent-symbolic", &format!("Go back to {n}"))));
-            self.back.set_tooltip_text(Some("Switches to the generation before; it stays until the next change."));
+        if !undo.is_empty() {
+            self.back.set_child(Some(&labelled_icon("edit-undo-symbolic", "Undo")));
+            self.back.set_tooltip_text(Some("Puts back what these settings were before"));
             self.back.set_visible(true);
+            *self.undo.borrow_mut() = undo;
         }
         self.done.set_visible(true);
     }
@@ -362,11 +369,11 @@ impl RowMark {
         dot.add_css_class("nxa-dot");
         dot.set_valign(gtk::Align::Center);
         dot.set_visible(false);
-        let line = nyxos::title_line(row);
+        let line = title_line(row);
         if let Some(line) = &line {
             line.prepend(&dot);
         }
-        let desc = nyxos::descendant(row, "settings-option-description").and_downcast::<gtk::Label>().unwrap_or_else(|| {
+        let desc = descendant(row, "settings-option-description").and_downcast::<gtk::Label>().unwrap_or_else(|| {
             let d = widgets::label("", "settings-option-description");
             d.set_wrap(true);
             d.set_visible(false);
@@ -432,7 +439,6 @@ fn change_name(key: &str) -> String {
         "hostname" => "This computer's name".into(),
         "boot" => "Boot screen".into(),
         "login" => "Sign-in screen".into(),
-        "logo" => "Logo".into(),
         "full-name" => "Your name".into(),
         k => match k.strip_prefix("admin-") {
             Some(user) => format!("{user}'s account"),
@@ -447,7 +453,7 @@ fn change_icon(key: &str) -> &'static str {
         "locale" => "preferences-desktop-locale-symbolic",
         "keyboard" => "input-keyboard-symbolic",
         "hostname" => "computer-symbolic",
-        "boot" | "login" | "logo" => "preferences-desktop-wallpaper-symbolic",
+        "boot" | "login" => "preferences-desktop-wallpaper-symbolic",
         k if k.starts_with("group-") || k.starts_with("admin-") => "system-users-symbolic",
         "full-name" => "avatar-default-symbolic",
         _ => "emblem-system-symbolic",
@@ -456,22 +462,12 @@ fn change_icon(key: &str) -> &'static str {
 
 /// What a change sets, in a word, for the bar when the page didn't say.
 fn after_text(c: &Change) -> String {
-    let on = |v: &Option<bool>| match v {
-        Some(true) => "On",
-        Some(false) => "Off",
-        None => "Default",
-    };
     match c {
-        Change::Hostname { value } | Change::TimeZone { value } | Change::Locale { value } | Change::KeyboardLayout { value } => {
-            value.clone().unwrap_or_else(|| "Default".into())
-        }
-        Change::BootTheme { value } | Change::LoginTheme { value } => {
-            value.clone().unwrap_or_else(|| "Same as the system theme".into())
-        }
-        Change::Service { enabled, .. } | Change::NyxApp { enabled, .. } | Change::Firewall { enabled } => on(enabled).into(),
+        Change::Hostname(v) | Change::TimeZone(v) | Change::Locale(v) | Change::KeyboardLayout(v) => v.clone(),
+        Change::BootTheme(v) | Change::LoginTheme(v) => v.clone().unwrap_or_else(|| "Same as the desktop theme".into()),
+        Change::Service { enabled, .. } => if *enabled { "On" } else { "Off" }.into(),
         Change::GroupMember { member, .. } => if *member { "Joined" } else { "Left" }.into(),
         Change::PersonAdmin { admin, .. } => if *admin { "Administrator" } else { "Standard" }.into(),
         Change::FullName { full_name, .. } => full_name.clone(),
-        _ => String::new(),
     }
 }
